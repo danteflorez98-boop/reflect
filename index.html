@@ -90,6 +90,13 @@
   #q-scale .scale button { height: 58px; font-size: 22px; }
   #q-scale .scale { width: 100%; }
   #q-scale { width: 100%; }
+
+  /* v1.6: question ratings. Five small blocks, resting at 3 every time; untouched = no rating. */
+  .rate { display: flex; justify-content: flex-end; gap: 2px; margin: -8px -6px 14px 0; }
+  .rate button { background: none; border: 0; padding: 7px 3px; }
+  .rate i { display: block; width: 13px; height: 13px; border-radius: 3px; border: 1px solid var(--faint); transition: all .15s; }
+  .rate i.rest { background: #3a3426; border-color: #3a3426; }
+  .rate i.on { background: var(--accent); border-color: var(--accent); }
 </style>
 </head>
 <body>
@@ -152,6 +159,7 @@
 <section class="screen" id="s-q">
   <div class="top"><span id="q-title"></span><span class="dots" id="q-dots"></span></div>
   <div class="question" id="q-text"></div>
+  <div class="rate" id="q-rate" style="display:none"></div>
   <div class="links" id="q-done-row" style="display:none;justify-content:center;margin-bottom:6px"><button id="q-done">Done</button></div>
   <div class="bottom" id="q-scale" style="display:none">
     <div class="scale" id="q-scale-row"></div>
@@ -170,6 +178,9 @@
 </section>
 
 <script>
+// Reflect v1.6 (30 Nov 2026, Dante): every reflection question carries five small blocks under it (no label). They rest
+// at 3 every time and never show an earlier rating; a tap sets 1-5, and only a touched rating is sent (action "rate",
+// filed on prompt_answers.rating). Ratings are what judge the wordings. Not on fill-ins.
 // Reflect v1.5 (30 Nov 2026, Dante): in a fill-in, Skip is "Not yet": the item is hidden for three hours
 // (localStorage fill_in_later) and then comes back; nothing piles up, because a question about today becomes
 // yesterday's the next day. Only answered items are remembered for two days now (fill_in_asked). The door holds
@@ -254,6 +265,8 @@ async function send(item) {
         ? { action: "answer", journal_day: item.day, set: item.set, prompt_id: item.prompt, text: item.text, recorded_at: item.at }
         : item.kind === "scores"
         ? { action: "scores", journal_day: item.day, set: item.set, scores: item.scores, recorded_at: item.at }
+        : item.kind === "rate"
+        ? { action: "rate", journal_day: item.day, set: item.set, prompt_id: item.prompt, rating: item.rating }
         : { action: "finish", journal_day: item.day, set: item.set, shown: item.shown };
       res = await fetch(ENDPOINT, { method: "POST", headers: { "x-capture-token": token(), "content-type": "application/json" }, body: JSON.stringify(body), signal: ctl.signal });
     }
@@ -387,11 +400,25 @@ function render() {
   const q = list.questions[i];
   $("q-text").textContent = q.text;
   [...$("q-dots").children].forEach((d, k) => { d.className = "dot" + (k < i ? " done" : k === i ? " now" : ""); });
-  voiceMode();
+  renderRate(); voiceMode();
+}
+
+// ---------- Ratings (v1.6) ----------
+let rating = null;
+function renderRate() {
+  rating = null;
+  $("q-rate").innerHTML = [1, 2, 3, 4, 5].map((n) => `<button data-n="${n}" aria-label="Rate ${n}"><i class="${n <= 3 ? "rest" : ""}"></i></button>`).join("");
+  $("q-rate").style.display = "";
+}
+function tapRate(e) {
+  const n = Number(e.target.closest("button")?.dataset?.n); if (!n) return;
+  rating = n;
+  [...$("q-rate").querySelectorAll("i")].forEach((el, k) => el.className = k < n ? "on" : "");
 }
 
 async function next() {
   if (mode === "fill") return nextFill();
+  if (rating) { await outboxAdd({ kind: "rate", ...base(), rating }); flush(); rating = null; }
   shown.push(list.questions[i].id);
   i++;
   if (i < list.questions.length) {
@@ -483,7 +510,7 @@ function fillIn() {
   mode = "fill"; fq = []; fAsked = new Set(askedKeys()); fRemaining = 1; fCur = null;
   fCount = menuData?.fill_in?.count ?? 0;
   $("q-title").textContent = "Fill in"; $("q-done-row").style.display = "";
-  show("s-q"); $("q-text").textContent = "Writing your questions…"; $("q-scale").style.display = "none";
+  show("s-q"); $("q-text").textContent = "Writing your questions…"; $("q-scale").style.display = "none"; $("q-rate").style.display = "none";
   $("q-voice").style.display = "none"; $("q-typing").style.display = "none"; showCount();
   fetchFill().then(() => nextFill(true));
 }
@@ -500,7 +527,7 @@ function fetchFill() {
 }
 async function nextFill(first = false) {
   if (!first && fCur) fAsked.add(fCur.key);
-  fCur = null;
+  fCur = null; $("q-rate").style.display = "none";
   if (!fq.length && fFetching) { $("q-text").textContent = "…"; hideInputs(); await fFetching; }
   if (!fq.length && fRemaining > 0) { $("q-text").textContent = "…"; hideInputs(); await fetchFill(); }
   if (!fq.length) return fillDone(fAsked.size ? "That's everything for now." : "Nothing to fill in right now.");
@@ -543,6 +570,7 @@ $("sc-skip").onclick = start;
 $("cmp-next").onclick = start;
 $("choose-nightly").onclick = () => load(true);
 $("q-scale-row").onclick = tapScale;
+$("q-rate").onclick = tapRate;
 $("q-speak").onclick = voiceMode;
 $("q-type3").onclick = typeMode;
 $("q-skip3").onclick = skip;
