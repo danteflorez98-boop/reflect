@@ -170,6 +170,10 @@
 </section>
 
 <script>
+// Reflect v1.5 (30 Nov 2026, Dante): in a fill-in, Skip is "Not yet": the item is hidden for three hours
+// (localStorage fill_in_later) and then comes back; nothing piles up, because a question about today becomes
+// yesterday's the next day. Only answered items are remembered for two days now (fill_in_asked). The door holds
+// questions about today until 7pm (sleep excepted, since it's about last night).
 // Reflect v1.4 (24 Nov 2026, Dante's first use): fill-in items are one thing about one day (key "kind@day" or
 // "kind.part@day"; sleep quality is a tap). Every item asked on this phone, answered or skipped, is remembered for two
 // days (localStorage fill_in_asked) and sent as `exclude` with the menu and question requests, so it doesn't come back.
@@ -375,7 +379,7 @@ function start() {
   $("q-title").textContent = list.title;
   $("q-dots").innerHTML = list.questions.map(() => '<span class="dot"></span>').join("");
   try { navigator.wakeLock?.request("screen"); } catch {}
-  show("s-q"); render();
+  show("s-q"); skipLabels(); render();
 }
 
 function render() {
@@ -449,8 +453,11 @@ async function sendTyped() {
 }
 function skip() {
   if (rec?.state === "recording") { rec.onstop = null; rec.stop(); clearInterval(timer); $("q-rec").classList.remove("on"); }
+  if (mode === "fill" && fCur) notYet(fCur.key);  // v1.5: not yet, rather than never
   next();
 }
+// v1.5: the skip buttons say "Not yet" in a fill-in and "Skip" in a reflection.
+function skipLabels() { const t = mode === "fill" ? "Not yet" : "Skip"; ["q-skip", "q-skip2", "q-skip3"].forEach((id) => $(id).textContent = t); }
 
 // ---------- Fill-ins (v1.3) ----------
 // Endless round: questions come a few at a time and more are fetched while he answers. Every kind asked this session
@@ -463,7 +470,15 @@ function askedStore() {
   return m;
 }
 function rememberAsked(key) { try { const m = askedStore(); m[key] = Date.now(); localStorage.setItem("fill_in_asked", JSON.stringify(m)); } catch {} }
-const askedKeys = () => Object.keys(askedStore());
+// v1.5: "Not yet" hides an item for a few hours, then lets it come back.
+const NOT_YET_MS = 3 * 3600000;
+function laterStore() {
+  let m = {}; try { m = JSON.parse(localStorage.getItem("fill_in_later") || "{}"); } catch {}
+  for (const k of Object.keys(m)) if (m[k] < Date.now()) delete m[k];
+  return m;
+}
+function notYet(key) { try { const m = laterStore(); m[key] = Date.now() + NOT_YET_MS; localStorage.setItem("fill_in_later", JSON.stringify(m)); } catch {} }
+const askedKeys = () => [...new Set([...Object.keys(askedStore()), ...Object.keys(laterStore())])];
 function fillIn() {
   mode = "fill"; fq = []; fAsked = new Set(askedKeys()); fRemaining = 1; fCur = null;
   fCount = menuData?.fill_in?.count ?? 0;
@@ -489,7 +504,7 @@ async function nextFill(first = false) {
   if (!fq.length && fFetching) { $("q-text").textContent = "…"; hideInputs(); await fFetching; }
   if (!fq.length && fRemaining > 0) { $("q-text").textContent = "…"; hideInputs(); await fetchFill(); }
   if (!fq.length) return fillDone(fAsked.size ? "That's everything for now." : "Nothing to fill in right now.");
-  fCur = fq.shift(); fAsked.add(fCur.key); rememberAsked(fCur.key);
+  fCur = fq.shift(); fAsked.add(fCur.key);  // v1.5: remembered for two days only once answered
   if (fq.length < 2 && fRemaining > 0) fetchFill();  // keep a question ready while he answers
   $("q-text").classList.add("fade");
   setTimeout(() => { renderFill(); $("q-text").classList.remove("fade"); }, 180);
@@ -498,7 +513,7 @@ function hideInputs() { $("q-scale").style.display = "none"; $("q-voice").style.
 function renderFill() {
   if (!fCur) return;
   $("q-text").textContent = fCur.question;
-  showCount();
+  showCount(); skipLabels();
   if (fCur.scale) {
     $("q-scale-row").innerHTML = [1, 2, 3, 4, 5].map((n) => `<button data-n="${n}">${n}</button>`).join("");
     scaleMode();
@@ -506,7 +521,7 @@ function renderFill() {
 }
 function showCount() { $("q-dots").innerHTML = `<span class="count">${fCount} today</span>`; }
 function fillBase() { return { fill: fCur.kind, part: fCur.part || null, about: fCur.about, question: fCur.question, at: new Date().toISOString() }; }
-function answered() { if (mode === "fill") { fCount++; showCount(); } }
+function answered() { if (mode === "fill") { fCount++; showCount(); if (fCur) rememberAsked(fCur.key); } }
 async function tapScale(e) {
   const n = Number(e.target.dataset?.n); if (!n || !fCur) return;
   e.target.classList.add("on");
@@ -540,6 +555,8 @@ $("q-skip").onclick = skip;
 $("q-skip2").onclick = skip;
 $("q-send").onclick = sendTyped;
 window.addEventListener("online", flush);
+// v1.5: once, clear the old asked-items memory, which also held skips; skipped items can now come back.
+try { if (localStorage.getItem("reflect_v") !== "1.5") { localStorage.removeItem("fill_in_asked"); localStorage.setItem("reflect_v", "1.5"); } } catch {}
 menu();
 </script>
 </body>
