@@ -92,9 +92,11 @@
   #q-scale { width: 100%; }
 
   /* v1.6: question ratings. Five small blocks, resting at 3 every time; untouched = no rating. */
-  .rate { display: flex; justify-content: flex-end; gap: 2px; margin: -8px -6px 14px 0; }
-  .rate button { background: none; border: 0; padding: 7px 3px; }
-  .rate i { display: block; width: 13px; height: 13px; border-radius: 3px; border: 1px solid var(--faint); transition: all .15s; }
+  /* v1.8 (Dante, 1 Dec): a vertical strip down the bottom-left, beside the controls; fills from the bottom up. */
+  #s-q { position: relative; }
+  .rate { position: absolute; left: -8px; bottom: -6px; display: flex; flex-direction: column-reverse; gap: 4px; }
+  .rate button { background: none; border: 0; padding: 7px; }
+  .rate i { display: block; width: 26px; height: 26px; border-radius: 6px; border: 1.5px solid var(--faint); transition: all .15s; }
   .rate i.rest { background: #3a3426; border-color: #3a3426; }
   .rate i.on { background: var(--accent); border-color: var(--accent); }
 </style>
@@ -178,6 +180,8 @@
 </section>
 
 <script>
+// Reflect v1.8 (1 Dec 2026, Dante): the rating blocks move to a vertical strip at the bottom left, bigger, filling
+// from the bottom up (1 at the bottom, 5 at the top; resting at 3).
 // Reflect v1.7 (30 Nov 2026, Dante): tonight's reflection only shows on the menu from 7pm (phone time; midnight to
 // 12:30am still counts as tonight); before then the menu says when it opens. Catch-ups and fill-ins are unaffected.
 // Reflect v1.6 (30 Nov 2026, Dante): every reflection question carries five small blocks under it (no label). They rest
