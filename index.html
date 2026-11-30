@@ -178,6 +178,8 @@
 </section>
 
 <script>
+// Reflect v1.7 (30 Nov 2026, Dante): tonight's reflection only shows on the menu from 7pm (phone time; midnight to
+// 12:30am still counts as tonight); before then the menu says when it opens. Catch-ups and fill-ins are unaffected.
 // Reflect v1.6 (30 Nov 2026, Dante): every reflection question carries five small blocks under it (no label). They rest
 // at 3 every time and never show an earlier rating; a tap sets 1-5, and only a touched rating is sent (action "rate",
 // filed on prompt_answers.rating). Ratings are what judge the wordings. Not on fill-ins.
@@ -304,13 +306,24 @@ async function menu(note) {
   const m = menuData, rows = [];
   if (m.catch_up) rows.push(`<button class="item" data-go="catch"><div><div class="t">${esc(m.catch_up.title.replace(/^Catch up: /, "").replace(/^./, (c) => c.toUpperCase()))}</div><div class="s">Catch up</div></div></button>`);
   if (m.fill_in?.waiting) rows.push(`<button class="item" data-go="fill"><div><div class="t">Fill in</div><div class="s">${m.fill_in.waiting} thing${m.fill_in.waiting > 1 ? "s" : ""} to top up</div></div><div class="n">${m.fill_in.count}</div></button>`);
-  if (m.tonight?.status === "ready") rows.push(`<button class="item main" data-go="tonight"><div><div class="t">${esc(m.tonight.title)}</div><div class="s">Tonight</div></div></button>`);
-  if (!rows.length) rows.push(`<div class="centre"><div class="big">All done for tonight</div><div class="small">${m.fill_in?.count ?? 0} filled in today</div></div>`);
+  const later = m.tonight?.status === "ready" && !evening(m.journal_day);
+  if (m.tonight?.status === "ready" && !later) rows.push(`<button class="item main" data-go="tonight"><div><div class="t">${esc(m.tonight.title)}</div><div class="s">Tonight</div></div></button>`);
+  if (!rows.length) rows.push(later
+    ? `<div class="centre"><div class="big">Nothing for now</div><div class="small">Tonight's reflection opens at 7pm</div></div>`
+    : `<div class="centre"><div class="big">All done for tonight</div><div class="small">${m.fill_in?.count ?? 0} filled in today</div></div>`);
+  else if (later) rows.push(`<div class="small" style="text-align:center">Tonight's reflection opens at 7pm</div>`);
   $("m-items").innerHTML = rows.join("");
   $("m-items").querySelectorAll("[data-go]").forEach((b) => b.onclick = () => ({ catch: catchUp, fill: fillIn, tonight: () => load(false) })[b.dataset.go]());
   $("m-date").textContent = dayLabel(m.journal_day);
   $("m-note").textContent = menuNote; menuNote = "";
   show("s-menu");
+}
+// v1.7: it's evening from 7pm; between midnight and 12:30am the journal day is still yesterday's, so that counts too.
+const EVENING_HOUR = 19;
+function evening(journalDay) {
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  return now.getHours() >= EVENING_HOUR || (journalDay && today !== journalDay);
 }
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 function dayLabel(d) { if (!d) return ""; const [y, mo, da] = d.split("-").map(Number); const w = new Date(Date.UTC(y, mo - 1, da)).getUTCDay(); return `${["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][w]} ${da} ${MONTHS[mo - 1]}`; }
