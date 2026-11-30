@@ -97,8 +97,14 @@
   .rate { position: absolute; left: -8px; bottom: -6px; display: flex; flex-direction: column-reverse; gap: 4px; }
   .rate button { background: none; border: 0; padding: 7px; }
   .rate i { display: block; width: 26px; height: 26px; border-radius: 6px; border: 1.5px solid var(--faint); transition: all .15s; }
-  .rate i.rest { background: #3a3426; border-color: #3a3426; }
-  .rate i.on { background: var(--accent); border-color: var(--accent); }
+  .rate i.rest { background: #34302a; border-color: #34302a; }
+  /* v1.9 (Dante): soft colours by rating, pastel red at 1 through the gold at 3 to pastel green at 5. */
+  .rate i.on.r1 { background: #d4908a; border-color: #d4908a; }
+  .rate i.on.r2 { background: #d6a98a; border-color: #d6a98a; }
+  .rate i.on.r3 { background: #cdb684; border-color: #cdb684; }
+  .rate i.on.r4 { background: #b4c28f; border-color: #b4c28f; }
+  .rate i.on.r5 { background: #93c4a2; border-color: #93c4a2; }
+  #s-q.rated #q-typing, #s-q.rated #q-scale { padding-left: 44px; }
 </style>
 </head>
 <body>
@@ -180,6 +186,10 @@
 </section>
 
 <script>
+// Reflect v1.9 (1 Dec 2026, Dante): rating blocks take soft colours by the rating given (pastel red at 1, the gold at 3,
+// pastel green at 5). Fill-in questions carry the same strip; a rating goes as outbox kind "fill_rate" with the exact
+// wording, and the door uses his ratings to steer how new fill-in questions are written. The typing box and the 1-5
+// tap row move right to clear the strip.
 // Reflect v1.8 (1 Dec 2026, Dante): the rating blocks move to a vertical strip at the bottom left, bigger, filling
 // from the bottom up (1 at the bottom, 5 at the top; resting at 3).
 // Reflect v1.7 (30 Nov 2026, Dante): tonight's reflection only shows on the menu from 7pm (phone time; midnight to
@@ -273,6 +283,8 @@ async function send(item) {
         ? { action: "scores", journal_day: item.day, set: item.set, scores: item.scores, recorded_at: item.at }
         : item.kind === "rate"
         ? { action: "rate", journal_day: item.day, set: item.set, prompt_id: item.prompt, rating: item.rating }
+        : item.kind === "fill_rate"
+        ? { action: "fill_rate", question: item.question, kind: item.fill, about: item.about, rating: item.rating, rated_at: item.at }
         : { action: "finish", journal_day: item.day, set: item.set, shown: item.shown };
       res = await fetch(ENDPOINT, { method: "POST", headers: { "x-capture-token": token(), "content-type": "application/json" }, body: JSON.stringify(body), signal: ctl.signal });
     }
@@ -425,12 +437,13 @@ let rating = null;
 function renderRate() {
   rating = null;
   $("q-rate").innerHTML = [1, 2, 3, 4, 5].map((n) => `<button data-n="${n}" aria-label="Rate ${n}"><i class="${n <= 3 ? "rest" : ""}"></i></button>`).join("");
-  $("q-rate").style.display = "";
+  $("q-rate").style.display = ""; $("s-q").classList.add("rated");
 }
+function hideRate() { $("q-rate").style.display = "none"; $("s-q").classList.remove("rated"); }
 function tapRate(e) {
   const n = Number(e.target.closest("button")?.dataset?.n); if (!n) return;
   rating = n;
-  [...$("q-rate").querySelectorAll("i")].forEach((el, k) => el.className = k < n ? "on" : "");
+  [...$("q-rate").querySelectorAll("i")].forEach((el, k) => el.className = k < n ? `on r${n}` : "");
 }
 
 async function next() {
@@ -527,7 +540,7 @@ function fillIn() {
   mode = "fill"; fq = []; fAsked = new Set(askedKeys()); fRemaining = 1; fCur = null;
   fCount = menuData?.fill_in?.count ?? 0;
   $("q-title").textContent = "Fill in"; $("q-done-row").style.display = "";
-  show("s-q"); $("q-text").textContent = "Writing your questions…"; $("q-scale").style.display = "none"; $("q-rate").style.display = "none";
+  show("s-q"); $("q-text").textContent = "Writing your questions…"; $("q-scale").style.display = "none"; hideRate();
   $("q-voice").style.display = "none"; $("q-typing").style.display = "none"; showCount();
   fetchFill().then(() => nextFill(true));
 }
@@ -542,9 +555,13 @@ function fetchFill() {
   })();
   return fFetching;
 }
+async function sendFillRating() {
+  if (!rating || !fCur) return;
+  await outboxAdd({ kind: "fill_rate", ...fillBase(), rating }); flush(); rating = null;
+}
 async function nextFill(first = false) {
-  if (!first && fCur) fAsked.add(fCur.key);
-  fCur = null; $("q-rate").style.display = "none";
+  if (!first && fCur) { fAsked.add(fCur.key); await sendFillRating(); }
+  fCur = null; hideRate();
   if (!fq.length && fFetching) { $("q-text").textContent = "…"; hideInputs(); await fFetching; }
   if (!fq.length && fRemaining > 0) { $("q-text").textContent = "…"; hideInputs(); await fetchFill(); }
   if (!fq.length) return fillDone(fAsked.size ? "That's everything for now." : "Nothing to fill in right now.");
@@ -557,7 +574,7 @@ function hideInputs() { $("q-scale").style.display = "none"; $("q-voice").style.
 function renderFill() {
   if (!fCur) return;
   $("q-text").textContent = fCur.question;
-  showCount(); skipLabels();
+  showCount(); skipLabels(); renderRate();
   if (fCur.scale) {
     $("q-scale-row").innerHTML = [1, 2, 3, 4, 5].map((n) => `<button data-n="${n}">${n}</button>`).join("");
     scaleMode();
@@ -573,6 +590,7 @@ async function tapScale(e) {
   setTimeout(() => nextFill(), 150);
 }
 async function fillDone(note) {
+  await sendFillRating(); hideRate();
   if (rec?.state === "recording") { rec.onstop = null; rec.stop(); clearInterval(timer); $("q-rec").classList.remove("on"); }
   mode = "reflect"; $("q-done-row").style.display = "none";
   await Promise.race([flush(), sleep(8000)]);
