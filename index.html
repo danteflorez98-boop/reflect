@@ -99,11 +99,13 @@
   .rate i { display: block; width: 26px; height: 26px; border-radius: 6px; border: 1.5px solid var(--faint); transition: all .15s; }
   .rate i.rest { background: #34302a; border-color: #34302a; }
   /* v1.9 (Dante): soft colours by rating, pastel red at 1 through the gold at 3 to pastel green at 5. */
-  .rate i.on.r1 { background: #d4908a; border-color: #d4908a; }
-  .rate i.on.r2 { background: #d6a98a; border-color: #d6a98a; }
+  .rate i.on.r1 { background: #dc7a70; border-color: #dc7a70; }
+  .rate i.on.r2 { background: #e0975f; border-color: #e0975f; }
   .rate i.on.r3 { background: #cdb684; border-color: #cdb684; }
   .rate i.on.r4 { background: #b4c28f; border-color: #b4c28f; }
   .rate i.on.r5 { background: #93c4a2; border-color: #93c4a2; }
+  .quote { font-family: ui-serif, "New York", Georgia, serif; font-size: 26px; line-height: 1.35; }
+  .quote-by { margin-top: 14px; font-family: -apple-system, system-ui, sans-serif; font-size: 15px; opacity: .55; }
   #s-q.rated #q-typing, #s-q.rated #q-scale { padding-left: 44px; }
 </style>
 </head>
@@ -186,6 +188,8 @@
 </section>
 
 <script>
+// Reflect v2.0 (1 Dec 2026, Dante): while anything loads, a rotating quote on reflection and mindfulness shows instead
+// of "…" (QUOTES; next one each time, remembered in localStorage quote_i). Rating red and orange a touch stronger.
 // Reflect v1.9 (1 Dec 2026, Dante): rating blocks take soft colours by the rating given (pastel red at 1, the gold at 3,
 // pastel green at 5). Fill-in questions carry the same strip; a rating goes as outbox kind "fill_rate" with the exact
 // wording, and the door uses his ratings to steer how new fill-in questions are written. The typing box and the 1-5
@@ -316,7 +320,7 @@ async function menu(note) {
   if (!token()) return show("s-setup");
   if (note !== undefined) menuNote = note;
   const waiting = await pending();
-  message(waiting ? `Sending ${waiting} waiting answer${waiting > 1 ? "s" : ""}…` : "…", "");
+  waitQuote(waiting ? `Sending ${waiting} waiting answer${waiting > 1 ? "s" : ""}` : "");
   await Promise.race([flush(), sleep(15000)]);  // send what's waiting first, but never hold the page up for long
   try { menuData = await get(`?menu=true&exclude=${encodeURIComponent(askedKeys().join(","))}`); } catch (e) { return failed(e, () => menu()); }
   const m = menuData, rows = [];
@@ -345,7 +349,7 @@ const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 function dayLabel(d) { if (!d) return ""; const [y, mo, da] = d.split("-").map(Number); const w = new Date(Date.UTC(y, mo - 1, da)).getUTCDay(); return `${["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][w]} ${da} ${MONTHS[mo - 1]}`; }
 
 async function catchUp() {
-  message("…", "");
+  waitQuote();
   let data; try { data = await get("?catch_up=true"); } catch (e) { return failed(e, catchUp); }
   if (data.status !== "ready" || !data.questions?.length) return menu(data.message || "Nothing to catch up.");
   mode = "reflect"; list = data; i = 0; shown = [];
@@ -354,7 +358,7 @@ async function catchUp() {
 
 // Tonight's reflection.
 async function load(nightlyOnly = false) {
-  message("…", "");
+  waitQuote();
   let data; try { data = await get(nightlyOnly ? "?nightly_only=true" : ""); } catch (e) { return failed(e, () => load(nightlyOnly)); }
   if (data.status === "done") return menu(data.message);
   if (data.status !== "ready" || !data.questions?.length) return menu("Nothing to ask tonight.");
@@ -367,6 +371,32 @@ async function load(nightlyOnly = false) {
   start();
 }
 
+// v2.0: quotes for waiting moments. All pre-1929 sources or public-domain translations.
+const QUOTES = [
+  ["The unexamined life is not worth living.", "Socrates"],
+  ["Look within. Within is the fountain of good.", "Marcus Aurelius"],
+  ["Very little is needed to make a happy life.", "Marcus Aurelius"],
+  ["First say to yourself what you would be; and then do what you have to do.", "Epictetus"],
+  ["While we are postponing, life speeds by.", "Seneca"],
+  ["Begin at once to live, and count each separate day as a separate life.", "Seneca"],
+  ["He who knows other men is discerning; he who knows himself is intelligent.", "Lao Tzu"],
+  ["Learning without thought is labour lost; thought without learning is perilous.", "Confucius"],
+  ["Our life is frittered away by detail. Simplify, simplify.", "Henry David Thoreau"],
+  ["I wished to live deliberately.", "Henry David Thoreau"],
+  ["Finish each day and be done with it. You have done what you could.", "Ralph Waldo Emerson"],
+  ["Write it on your heart that every day is the best day in the year.", "Ralph Waldo Emerson"],
+  ["Know thyself.", "Inscribed at Delphi"],
+];
+function nextQuote() {
+  let k = 0; try { k = (Number(localStorage.getItem("quote_i")) || 0) % QUOTES.length; localStorage.setItem("quote_i", String(k + 1)); } catch {}
+  return QUOTES[k];
+}
+const quoteHtml = ([q, by], note) => `<div><div class="quote">${esc(q)}</div><div class="quote-by">${esc(by)}${note ? ` · ${esc(note)}` : ""}</div></div>`;
+// The waiting screen: a quote in place of "…"; `note` (e.g. "Sending 2 waiting answers") sits under it.
+function waitQuote(note) {
+  $("msg-big").innerHTML = quoteHtml(nextQuote()); $("msg-small").textContent = note || "";
+  $("msg-btn").style.display = "none"; show("s-msg");
+}
 function message(big, small, btn, fn) {
   $("msg-big").textContent = big; $("msg-small").textContent = small || "";
   const b = $("msg-btn"); b.style.display = btn ? "" : "none"; b.textContent = btn || ""; b.onclick = fn || null;
@@ -540,7 +570,7 @@ function fillIn() {
   mode = "fill"; fq = []; fAsked = new Set(askedKeys()); fRemaining = 1; fCur = null;
   fCount = menuData?.fill_in?.count ?? 0;
   $("q-title").textContent = "Fill in"; $("q-done-row").style.display = "";
-  show("s-q"); $("q-text").textContent = "Writing your questions…"; $("q-scale").style.display = "none"; hideRate();
+  show("s-q"); $("q-text").innerHTML = quoteHtml(nextQuote()); $("q-scale").style.display = "none"; hideRate();
   $("q-voice").style.display = "none"; $("q-typing").style.display = "none"; showCount();
   fetchFill().then(() => nextFill(true));
 }
@@ -562,8 +592,8 @@ async function sendFillRating() {
 async function nextFill(first = false) {
   if (!first && fCur) { fAsked.add(fCur.key); await sendFillRating(); }
   fCur = null; hideRate();
-  if (!fq.length && fFetching) { $("q-text").textContent = "…"; hideInputs(); await fFetching; }
-  if (!fq.length && fRemaining > 0) { $("q-text").textContent = "…"; hideInputs(); await fetchFill(); }
+  if (!fq.length && fFetching) { $("q-text").innerHTML = quoteHtml(nextQuote()); hideInputs(); await fFetching; }
+  if (!fq.length && fRemaining > 0) { $("q-text").innerHTML = quoteHtml(nextQuote()); hideInputs(); await fetchFill(); }
   if (!fq.length) return fillDone(fAsked.size ? "That's everything for now." : "Nothing to fill in right now.");
   fCur = fq.shift(); fAsked.add(fCur.key);  // v1.5: remembered for two days only once answered
   if (fq.length < 2 && fRemaining > 0) fetchFill();  // keep a question ready while he answers
