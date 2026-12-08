@@ -107,6 +107,10 @@
   .quote { font-family: ui-serif, "New York", Georgia, serif; font-size: 26px; line-height: 1.35; }
   .quote-by { margin-top: 14px; font-family: -apple-system, system-ui, sans-serif; font-size: 15px; opacity: .55; }
   #s-q.rated #q-typing, #s-q.rated #q-scale { padding-left: 44px; }
+  /* v2.1: the nightly line, where "All done for tonight" was, with the same rating blocks laid flat underneath. */
+  .line { text-align: center; padding: 6px 4px; }
+  .line .t { font-family: ui-serif, "New York", Georgia, serif; font-size: 25px; line-height: 1.3; }
+  .rate.flat { position: static; flex-direction: row; justify-content: center; margin-top: 18px; }
 </style>
 </head>
 <body>
@@ -188,6 +192,10 @@
 </section>
 
 <script>
+// Reflect v2.1 (8 Dec 2026, Dante): the nightly line ("What Reflect gives back"). Once tonight's nightly is done, the
+// menu shows a one-line readback from the door (menu `readback`) where "All done for tonight" was: a connection to
+// earlier nights or how yesterday's intention went. Five rating blocks lie flat under it, resting at 3 each time; a tap
+// sends outbox kind "readback_rate" (door action readback_rate). No line from the door -> the plain message as before.
 // Reflect v2.0 (1 Dec 2026, Dante): while anything loads, a rotating quote on reflection and mindfulness shows instead
 // of "…" (QUOTES; next one each time, remembered in localStorage quote_i). Rating red and orange a touch stronger.
 // Reflect v1.9 (1 Dec 2026, Dante): rating blocks take soft colours by the rating given (pastel red at 1, the gold at 3,
@@ -289,6 +297,8 @@ async function send(item) {
         ? { action: "rate", journal_day: item.day, set: item.set, prompt_id: item.prompt, rating: item.rating }
         : item.kind === "fill_rate"
         ? { action: "fill_rate", question: item.question, kind: item.fill, about: item.about, rating: item.rating, rated_at: item.at }
+        : item.kind === "readback_rate"
+        ? { action: "readback_rate", id: item.id, rating: item.rating, rated_at: item.at }
         : { action: "finish", journal_day: item.day, set: item.set, shown: item.shown };
       res = await fetch(ENDPOINT, { method: "POST", headers: { "x-capture-token": token(), "content-type": "application/json" }, body: JSON.stringify(body), signal: ctl.signal });
     }
@@ -328,11 +338,16 @@ async function menu(note) {
   if (m.fill_in?.waiting) rows.push(`<button class="item" data-go="fill"><div><div class="t">Fill in</div><div class="s">${m.fill_in.waiting} thing${m.fill_in.waiting > 1 ? "s" : ""} to top up</div></div><div class="n">${m.fill_in.count}</div></button>`);
   const later = m.tonight?.status === "ready" && !evening(m.journal_day);
   if (m.tonight?.status === "ready" && !later) rows.push(`<button class="item main" data-go="tonight"><div><div class="t">${esc(m.tonight.title)}</div><div class="s">Tonight</div></div></button>`);
+  const line = m.tonight?.status === "done" && m.readback?.text ? m.readback : null;
+  const lineHtml = line ? `<div class="line"><div class="t">${esc(line.text)}</div><div class="rate flat" id="m-rate">${rateBlocks()}</div></div>` : "";
   if (!rows.length) rows.push(later
     ? `<div class="centre"><div class="big">Nothing for now</div><div class="small">Tonight's reflection opens at 7pm</div></div>`
+    : line ? `<div class="centre">${lineHtml}<div class="small" style="text-align:center">${m.fill_in?.count ?? 0} filled in today</div></div>`
     : `<div class="centre"><div class="big">All done for tonight</div><div class="small">${m.fill_in?.count ?? 0} filled in today</div></div>`);
   else if (later) rows.push(`<div class="small" style="text-align:center">Tonight's reflection opens at 7pm</div>`);
+  else if (line) rows.push(lineHtml);
   $("m-items").innerHTML = rows.join("");
+  if (line) $("m-rate").onclick = (e) => rateLine(e, line.id);
   $("m-items").querySelectorAll("[data-go]").forEach((b) => b.onclick = () => ({ catch: catchUp, fill: fillIn, tonight: () => load(false) })[b.dataset.go]());
   $("m-date").textContent = dayLabel(m.journal_day);
   $("m-note").textContent = menuNote; menuNote = "";
@@ -464,9 +479,10 @@ function render() {
 
 // ---------- Ratings (v1.6) ----------
 let rating = null;
+const rateBlocks = () => [1, 2, 3, 4, 5].map((n) => `<button data-n="${n}" aria-label="Rate ${n}"><i class="${n <= 3 ? "rest" : ""}"></i></button>`).join("");
 function renderRate() {
   rating = null;
-  $("q-rate").innerHTML = [1, 2, 3, 4, 5].map((n) => `<button data-n="${n}" aria-label="Rate ${n}"><i class="${n <= 3 ? "rest" : ""}"></i></button>`).join("");
+  $("q-rate").innerHTML = rateBlocks();
   $("q-rate").style.display = ""; $("s-q").classList.add("rated");
 }
 function hideRate() { $("q-rate").style.display = "none"; $("s-q").classList.remove("rated"); }
@@ -474,6 +490,13 @@ function tapRate(e) {
   const n = Number(e.target.closest("button")?.dataset?.n); if (!n) return;
   rating = n;
   [...$("q-rate").querySelectorAll("i")].forEach((el, k) => el.className = k < n ? `on r${n}` : "");
+}
+
+// v2.1: rating the nightly line. Each tap sends; the latest tap wins.
+async function rateLine(e, id) {
+  const n = Number(e.target.closest("button")?.dataset?.n); if (!n || !id) return;
+  [...$("m-rate").querySelectorAll("i")].forEach((el, k) => el.className = k < n ? `on r${n}` : "");
+  await outboxAdd({ kind: "readback_rate", id, rating: n, at: new Date().toISOString() }); flush();
 }
 
 async function next() {
