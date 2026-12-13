@@ -111,6 +111,26 @@
   .line { text-align: center; padding: 6px 4px; }
   .line .t { font-family: ui-serif, "New York", Georgia, serif; font-size: 25px; line-height: 1.3; }
   .rate.flat { position: static; flex-direction: row; justify-content: center; margin-top: 18px; }
+
+  /* v2.2: the task review (Tomorrow from 5pm, Today before). */
+  .item.review { padding: 14px 18px 12px; }
+  .item.review .t { font-size: 20px; }
+  .rv-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 12px; padding: 14px 0; }
+  .rv-day { margin-top: 14px; }
+  .rv-bar { position: relative; height: 10px; border-radius: 5px; background: var(--faint); overflow: hidden; }
+  .rv-bar i { position: absolute; top: 0; bottom: 0; background: var(--accent); border-radius: 3px; }
+  .rv-ticks { display: flex; justify-content: space-between; color: var(--dim); font-size: 11px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .rv-gaps { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 10px; color: var(--ink); font-size: 14px; font-variant-numeric: tabular-nums; }
+  .rv-gaps span { color: var(--dim); }
+  .rv-card { border: 1px solid var(--faint); border-radius: 16px; background: #131820; padding: 14px 16px 12px; }
+  .rv-card.kept { border-color: var(--accent); }
+  .rv-card .t { font-family: ui-serif, "New York", Georgia, serif; font-size: 20px; line-height: 1.25; }
+  .rv-card .s { color: var(--dim); font-size: 13px; margin-top: 4px; }
+  .rv-card .flag { color: var(--accent); }
+  .rv-btns { display: flex; gap: 10px; margin-top: 12px; }
+  .rv-btns button { flex: 1; padding: 10px; border-radius: 12px; border: 1px solid var(--faint); background: transparent; color: var(--ink); font: inherit; font-size: 16px; }
+  .rv-btns button.on { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
+  .rv-wait { margin: 10px 0 0; padding-left: 18px; color: var(--ink); font-size: 15px; }
 </style>
 </head>
 <body>
@@ -191,7 +211,44 @@
   </div>
 </section>
 
+<!-- v2.2: task review. Tomorrow's six (a preview) from 5pm, today's six before; Keep or Push each one. -->
+<section class="screen" id="s-review">
+  <div class="top"><span id="rv-title"></span><span id="rv-date"></span></div>
+  <div class="rv-day" id="rv-day"></div>
+  <div class="rv-list" id="rv-list"></div>
+  <div class="note" id="rv-note"></div>
+  <div class="bottom"><button class="primary" id="rv-done">Done</button></div>
+</section>
+
+<section class="screen" id="s-push">
+  <div class="top"><span id="pu-top">Push</span><span></span></div>
+  <div class="lead" id="pu-title"></div>
+  <div class="small" id="pu-sub"></div>
+  <div class="rows" id="pu-why">
+    <textarea id="pu-reason" placeholder="Why push it? A few words is fine"></textarea>
+  </div>
+  <div class="rows" id="pu-release" style="display:none">
+    <div class="small">These wait on it. Dropping lets them start without it, with a note to sort them out later:</div>
+    <ul class="rv-wait" id="pu-waiting"></ul>
+  </div>
+  <div class="bottom" id="pu-choices">
+    <button class="primary" id="pu-later">Not tomorrow</button>
+    <button class="ghost" id="pu-drop">Drop for good</button>
+    <div class="links"><button id="pu-back">Back</button></div>
+  </div>
+  <div class="bottom" id="pu-confirm" style="display:none">
+    <button class="ghost" id="pu-release-go">Drop it and release them</button>
+    <div class="links"><button id="pu-release-back">Back</button></div>
+  </div>
+</section>
+
 <script>
+// Reflect v2.2 (13 Dec 2026, Dante): the task review. A menu row "Tomorrow's tasks" from 5pm ("Today's tasks" before)
+// opens the day's six from the ledger (tomorrow = a preview that saves nothing) with the day's free time on top
+// (free_time; tomorrow's arrives with the nightly calendar run). Each task: Keep or Push. Push asks why (the reason
+// is required: it's the point), then Not tomorrow (not_before moves a day; today: a normal push that refills) or
+// Drop for good (status dropped; if tasks wait on it, they're shown and he confirms releasing them). Talks to the
+// `today` door (?review= and actions review_keep / review_push); reasons land in today_actions.reason.
 // Reflect v2.1 (8 Dec 2026, Dante): the nightly line ("What Reflect gives back"). Once tonight's nightly is done, the
 // menu shows a one-line readback from the door (menu `readback`) where "All done for tonight" was: a connection to
 // earlier nights or how yesterday's intention went. Five rating blocks lie flat under it, resting at 3 each time; a tap
@@ -346,9 +403,12 @@ async function menu(note) {
     : `<div class="centre"><div class="big">All done for tonight</div><div class="small">${m.fill_in?.count ?? 0} filled in today</div></div>`);
   else if (later) rows.push(`<div class="small" style="text-align:center">Tonight's reflection opens at 7pm</div>`);
   else if (line) rows.push(lineHtml);
+  // v2.2: the task review row, always last.
+  const rvm = reviewMode();
+  rows.push(`<button class="item review" data-go="review"><div><div class="t">${rvm === "tomorrow" ? "Tomorrow's tasks" : "Today's tasks"}</div><div class="s">Keep or push</div></div></button>`);
   $("m-items").innerHTML = rows.join("");
   if (line) $("m-rate").onclick = (e) => rateLine(e, line.id);
-  $("m-items").querySelectorAll("[data-go]").forEach((b) => b.onclick = () => ({ catch: catchUp, fill: fillIn, tonight: () => load(false) })[b.dataset.go]());
+  $("m-items").querySelectorAll("[data-go]").forEach((b) => b.onclick = () => ({ catch: catchUp, fill: fillIn, tonight: () => load(false), review })[b.dataset.go]());
   $("m-date").textContent = dayLabel(m.journal_day);
   $("m-note").textContent = menuNote; menuNote = "";
   show("s-menu");
@@ -650,6 +710,93 @@ async function fillDone(note) {
   menu(note);
 }
 
+// ---------- Task review (v2.2) ----------
+const TODAY_DOOR = "https://lzgfhiwdxqtbbgnvnarm.supabase.co/functions/v1/today";
+const REVIEW_FROM_HOUR = 17;
+// From 5pm (and until the 2am rollover) the review is for tomorrow; otherwise for today.
+const reviewMode = () => { const h = new Date().getHours(); return h >= REVIEW_FROM_HOUR || h < 2 ? "tomorrow" : "today"; };
+let rv = null, rvTask = null;
+async function door(method, body, query = "") {
+  const res = await fetch(TODAY_DOOR + query, { method, headers: { "x-capture-token": token(), ...(body ? { "content-type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined });
+  if (res.status === 401) { localStorage.removeItem("reflection_token"); throw new Error("401"); }
+  return res.json();
+}
+const hm = (iso) => { const d = new Date(iso); let h = d.getHours(); const m = d.getMinutes(); const ap = h >= 12 ? "pm" : "am"; h = h % 12 || 12; return m ? `${h}:${String(m).padStart(2, "0")}${ap}` : `${h}${ap}`; };
+const PLACE = { clinic: "clinic", ikea: "IKEA break", car: "driving", home: "home", out: "out" };
+async function review() {
+  waitQuote();
+  try { rv = await door("GET", null, `?review=${reviewMode()}`); } catch (e) { return failed(e, review); }
+  if (!rv?.ok) return message("Couldn't load the tasks.", rv?.message || "", "Back to the menu", () => menu());
+  renderReview();
+  show("s-review");
+}
+function renderDay() {
+  const tm = rv.mode === "tomorrow";
+  if (!rv.calendar_ready) return `<div class="small">${tm ? "Tomorrow's calendar arrives with the nightly calendar run (around 11pm), so these picks don't know your shifts yet." : "No free time worked out for today."}</div>`;
+  const START = 6, END = 23, span = (END - START) * 60;
+  const mins = (iso) => { const d = new Date(iso); return d.getHours() * 60 + d.getMinutes() - START * 60; };
+  const bar = rv.blocks.map((b) => { const a = Math.max(0, mins(b.starts_at)), z = Math.min(span, mins(b.ends_at)); return z > a ? `<i style="left:${(a / span) * 100}%;width:${((z - a) / span) * 100}%"></i>` : ""; }).join("");
+  const gaps = rv.blocks.map((b) => `<div>${hm(b.starts_at)}–${hm(b.ends_at)} <span>${esc(PLACE[b.place] || b.place || "")}</span></div>`).join("");
+  return `<div class="small" style="margin-bottom:6px">Free time</div><div class="rv-bar">${bar}</div><div class="rv-ticks"><span>6am</span><span>12pm</span><span>6pm</span><span>11pm</span></div><div class="rv-gaps">${gaps}</div>`;
+}
+function renderReview() {
+  const tm = rv.mode === "tomorrow";
+  $("rv-title").textContent = tm ? "Tomorrow's tasks" : "Today's tasks";
+  $("rv-date").textContent = dayLabel(rv.day);
+  $("rv-day").innerHTML = renderDay();
+  $("rv-list").innerHTML = rv.tasks.length ? rv.tasks.map((t) => {
+    const bits = [t.flagged ? `<span class="flag">⚑ keeps slipping</span>` : "", t.home ? esc(t.home) : "", t.minutes ? `${t.minutes} min` : "", t.location ? esc(t.location) : "", t.pinned ? "pinned" : "", t.fixed ? "fixed date" : ""].filter(Boolean).join(" · ");
+    return `<div class="rv-card${t.kept ? " kept" : ""}"><div class="t">${esc(t.title)}</div>${bits ? `<div class="s">${bits}</div>` : ""}
+      <div class="rv-btns"><button data-keep="${t.id}" class="${t.kept ? "on" : ""}">${t.kept ? "Kept" : "Keep"}</button><button data-push="${t.id}">Push</button></div></div>`;
+  }).join("") : `<div class="centre"><div class="small" style="text-align:center">Nothing picked${tm ? " for tomorrow" : " for today"}.</div></div>`;
+  const kept = rv.tasks.filter((t) => t.kept).length;
+  $("rv-note").textContent = rv.tasks.length ? `${kept} of ${rv.tasks.length} kept` : "";
+}
+async function reviewTap(e) {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.keep) {
+    const t = rv.tasks.find((x) => x.id === b.dataset.keep); if (!t || t.kept) return;
+    t.kept = true; renderReview();
+    try { const r = await door("POST", { action: "review_keep", id: t.id, day_mode: rv.mode }); if (r?.tasks) { rv = r; renderReview(); } } catch {}
+  } else if (b.dataset.push) openPush(rv.tasks.find((x) => x.id === b.dataset.push));
+}
+function openPush(t) {
+  if (!t) return;
+  rvTask = t; const tm = rv.mode === "tomorrow";
+  $("pu-top").textContent = tm ? "Push from tomorrow" : "Push from today";
+  $("pu-title").textContent = t.title;
+  const notes = [];
+  if (t.fixed) notes.push(`It's fixed to ${tm ? "tomorrow's" : "today's"} date, so it can only be kept or dropped.`);
+  else if (t.pinned && tm) notes.push("It's pinned to tomorrow; Not tomorrow moves the pin a day.");
+  if (t.recurs) notes.push("It repeats: dropping it stops it repeating.");
+  $("pu-sub").textContent = notes.join(" ");
+  $("pu-later").textContent = tm ? "Not tomorrow" : "Not today";
+  $("pu-later").style.display = t.fixed ? "none" : "";
+  $("pu-reason").value = "";
+  $("pu-why").style.display = ""; $("pu-choices").style.display = "";
+  $("pu-release").style.display = "none"; $("pu-confirm").style.display = "none";
+  updatePushButtons();
+  show("s-push");
+}
+function updatePushButtons() { const ok = $("pu-reason").value.trim().length > 0; $("pu-later").disabled = !ok; $("pu-drop").disabled = !ok; $("pu-drop").style.opacity = ok ? "" : ".4"; }
+async function submitPush(choice, release = false) {
+  const reason = $("pu-reason").value.trim(); if (!reason || !rvTask) return;
+  waitQuote();
+  let r; try { r = await door("POST", { action: "review_push", id: rvTask.id, day_mode: rv.mode, choice, reason, release }); }
+  catch (e) { return failed(e, () => submitPush(choice, release)); }
+  if (r?.needs_release) {
+    $("pu-waiting").innerHTML = r.waiting.map((w) => `<li>${esc(w.title)}</li>`).join("");
+    $("pu-why").style.display = "none"; $("pu-choices").style.display = "none";
+    $("pu-release").style.display = ""; $("pu-confirm").style.display = "";
+    return show("s-push");
+  }
+  if (r?.tasks) rv = r;
+  renderReview();
+  $("rv-note").textContent = r?.message || (r?.ok === false ? "Couldn't save that one." : "");
+  show("s-review");
+}
+
 // ---------- Wiring ----------
 $("pw-save").onclick = () => { const v = $("pw").value.trim(); if (v) { localStorage.setItem("reflection_token", v); $("pw").value = ""; menu(); } };
 $("choose-start").onclick = begin;
@@ -670,6 +817,14 @@ $("q-voice-back").onclick = () => (mode === "fill" && fCur?.scale ? scaleMode() 
 $("q-skip").onclick = skip;
 $("q-skip2").onclick = skip;
 $("q-send").onclick = sendTyped;
+$("rv-list").onclick = reviewTap;
+$("rv-done").onclick = () => menu();
+$("pu-reason").oninput = updatePushButtons;
+$("pu-later").onclick = () => submitPush("later");
+$("pu-drop").onclick = () => submitPush("drop");
+$("pu-back").onclick = () => show("s-review");
+$("pu-release-go").onclick = () => submitPush("drop", true);
+$("pu-release-back").onclick = () => show("s-review");
 window.addEventListener("online", flush);
 // v1.5: once, clear the old asked-items memory, which also held skips; skipped items can now come back.
 try { if (localStorage.getItem("reflect_v") !== "1.5") { localStorage.removeItem("fill_in_asked"); localStorage.setItem("reflect_v", "1.5"); } } catch {}
