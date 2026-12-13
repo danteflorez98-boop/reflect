@@ -125,6 +125,10 @@
   .rv-card { border: 1px solid var(--faint); border-radius: 16px; background: #131820; padding: 14px 16px 12px; }
   .rv-card.kept { border-color: var(--accent); }
   .rv-card .t { font-family: ui-serif, "New York", Georgia, serif; font-size: 20px; line-height: 1.25; }
+  /* v2.4: one Push per card, beside the title; untouched cards are kept when Done is pressed. */
+  .rv-row { display: flex; align-items: flex-start; gap: 12px; }
+  .rv-row > div { flex: 1; min-width: 0; }
+  .rv-push { flex: none; margin-top: 2px; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--faint); background: transparent; color: var(--dim); font: inherit; font-size: 14px; }
   .rv-card .s { color: var(--dim); font-size: 13px; margin-top: 4px; }
   .rv-card .flag { color: var(--accent); }
   .rv-btns { display: flex; gap: 10px; margin-top: 12px; }
@@ -138,16 +142,25 @@
   .rv-card.failed { border-color: var(--rec); opacity: 1; }
   .sheet { position: fixed; inset: 0; background: rgba(8,10,14,.72); display: none; align-items: flex-end; z-index: 5; }
   .sheet.on { display: flex; }
-  .sheet-in { width: 100%; background: var(--bg); border: 1px solid var(--faint); border-radius: 20px 20px 0 0; padding: 18px 18px calc(26px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; max-height: 92%; overflow-y: auto; }
-  .sheet-in .lead { font-size: 22px; }
-  .pu-voice { display: flex; align-items: center; gap: 14px; }
-  .rec.small-rec { width: 64px; height: 64px; flex: none; }
-  .rec.small-rec i { width: 44px; height: 44px; }
-  .rec.small-rec.on i { width: 24px; height: 24px; }
+  .sheet-in { width: 100%; background: #131820; border-top: 1px solid var(--faint); border-radius: 20px 20px 0 0; padding: 16px 18px calc(14px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; max-height: 92%; overflow-y: auto; }
+  .pu-head { display: flex; align-items: flex-start; gap: 10px; }
+  .pu-head > div { flex: 1; min-width: 0; }
+  .pu-head .small { font-size: 13px; }
+  #pu-title { font-family: ui-serif, "New York", Georgia, serif; font-size: 21px; line-height: 1.25; margin-top: 2px; }
+  #pu-sub { font-size: 13px; }
+  #pu-sub:empty { display: none; }
+  .pu-x { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--faint); color: var(--ink); font: inherit; font-size: 17px; line-height: 1; }
+  .pu-voice { display: flex; align-items: center; gap: 12px; }
+  .pu-voice #pu-hint { flex: 1; font-size: 14px; }
+  .pu-type { flex: none; background: none; border: 0; color: var(--dim); font: inherit; font-size: 14px; padding: 6px 2px; text-decoration: underline; text-underline-offset: 3px; }
+  .rec.small-rec { width: 48px; height: 48px; flex: none; border-width: 1.5px; }
+  .rec.small-rec i { width: 32px; height: 32px; }
+  .rec.small-rec.on i { width: 18px; height: 18px; border-radius: 5px; }
   .rec.small-rec.has { border-color: var(--accent); }
-  #pu-reason { min-height: 64px; }
+  #pu-reason { min-height: 56px; display: none; }
+  #pu-reason.on { display: block; }
   .pu-btns { display: flex; gap: 10px; }
-  .pu-btns button { flex: 1; }
+  .pu-btns button { flex: 1; padding: 13px; font-size: 16px; }
   .pu-btns button:disabled { opacity: .4; }
 </style>
 </head>
@@ -229,7 +242,7 @@
   </div>
 </section>
 
-<!-- v2.2: task review. Tomorrow's six (a preview) from 5pm, today's six before; Keep or Push each one. -->
+<!-- v2.2: task review. Tomorrow's six (a preview) from 5pm, today's six before. v2.4: Push what won't happen; Done keeps the rest. -->
 <section class="screen" id="s-review">
   <div class="top"><span id="rv-title"></span><span id="rv-date"></span></div>
   <div class="rv-day" id="rv-day"></div>
@@ -238,12 +251,11 @@
   <div class="bottom"><button class="primary" id="rv-done">Done</button></div>
   <!-- v2.3: the push sheet opens over the list; choosing closes it straight away and the tap sends in the background. -->
   <div class="sheet" id="pu"><div class="sheet-in">
-    <div class="small" id="pu-top">Push</div>
-    <div class="lead" id="pu-title"></div>
+    <div class="pu-head"><div><div class="small" id="pu-top">Push</div><div id="pu-title"></div></div><button class="pu-x" id="pu-back" aria-label="Back">✕</button></div>
     <div class="small" id="pu-sub"></div>
-    <div id="pu-why">
-      <div class="pu-voice"><button class="rec small-rec" id="pu-rec" aria-label="Record why"><i></i></button><div class="small" id="pu-hint">Tap to say why</div></div>
-      <textarea id="pu-reason" placeholder="Or type why"></textarea>
+    <div id="pu-why" style="display:flex;flex-direction:column;gap:14px">
+      <div class="pu-voice"><button class="rec small-rec" id="pu-rec" aria-label="Record why"><i></i></button><div class="small" id="pu-hint">Tap to say why</div><button class="pu-type" id="pu-type">Type instead</button></div>
+      <textarea id="pu-reason" placeholder="Why push it?"></textarea>
       <div class="pu-btns"><button class="primary" id="pu-later">Not tomorrow</button><button class="ghost" id="pu-drop">Drop for good</button></div>
     </div>
     <div id="pu-release" style="display:none">
@@ -251,10 +263,11 @@
       <ul class="rv-wait" id="pu-waiting"></ul>
       <div class="pu-btns"><button class="ghost" id="pu-release-go">Drop it and release them</button></div>
     </div>
-    <div class="links"><button id="pu-back">Back</button></div>
   </div></div>
 </section>
 <script>
+// Reflect v2.4 (13 Dec 2026, Dante): Keep is gone; each card has Push, and Done keeps the rest. The push pop-up is
+// tighter, with the typing box hidden behind "Type instead".
 // Reflect v2.2 (13 Dec 2026, Dante): the task review. A menu row "Tomorrow's tasks" from 5pm ("Today's tasks" before)
 // opens the day's six from the ledger (tomorrow = a preview that saves nothing) with the day's free time on top
 // (free_time; tomorrow's arrives with the nightly calendar run). Each task: Keep or Push. Push asks why (the reason
@@ -420,7 +433,7 @@ async function menu(note) {
   else if (line) rows.push(lineHtml);
   // v2.2: the task review row, always last.
   const rvm = reviewMode();
-  rows.push(`<button class="item review" data-go="review"><div><div class="t">${rvm === "tomorrow" ? "Tomorrow's tasks" : "Today's tasks"}</div><div class="s">Keep or push</div></div></button>`);
+  rows.push(`<button class="item review" data-go="review"><div><div class="t">${rvm === "tomorrow" ? "Tomorrow's tasks" : "Today's tasks"}</div><div class="s">Push what won't happen</div></div></button>`);
   $("m-items").innerHTML = rows.join("");
   if (line) $("m-rate").onclick = (e) => rateLine(e, line.id);
   $("m-items").querySelectorAll("[data-go]").forEach((b) => b.onclick = () => ({ catch: catchUp, fill: fillIn, tonight: () => load(false), review })[b.dataset.go]());
@@ -796,15 +809,13 @@ function renderReview() {
       const st = a.problem ? `Didn't go through: ${esc(a.problem)}` : `${ACTED[a.choice](tm)}${a.sent ? "" : " · sending"}`;
       return `<div class="rv-card acted${a.problem ? " failed" : ""}"><div class="t">${esc(t.title)}</div><div class="st">${st}</div></div>`;
     }
-    const kept = t.kept || a?.choice === "keep";
     const bits = [t.flagged ? `<span class="flag">⚑ keeps slipping</span>` : "", t.home ? esc(t.home) : "", t.minutes ? `${t.minutes} min` : "", t.location ? esc(t.location) : "", t.pinned ? "pinned" : "", t.fixed ? "fixed date" : ""].filter(Boolean).join(" · ");
-    return `<div class="rv-card${kept ? " kept" : ""}"><div class="t">${esc(t.title)}</div>${bits ? `<div class="s">${bits}</div>` : ""}
-      <div class="rv-btns"><button data-keep="${t.id}" class="${kept ? "on" : ""}">${kept ? "Kept" : "Keep"}</button><button data-push="${t.id}">Push</button></div></div>`;
+    return `<div class="rv-card"><div class="rv-row"><div><div class="t">${esc(t.title)}</div>${bits ? `<div class="s">${bits}</div>` : ""}</div><button class="rv-push" data-push="${t.id}">Push</button></div></div>`;
   }).join("") : `<div class="centre"><div class="small" style="text-align:center">Nothing picked${tm ? " for tomorrow" : " for today"}.</div></div>`;
-  const open = rv.tasks.filter((t) => !rvActed[t.id] || rvActed[t.id].choice === "keep");
-  const kept = open.filter((t) => t.kept || rvActed[t.id]?.choice === "keep").length;
-  const pushed = rv.tasks.length - open.length;
-  $("rv-note").textContent = rv.tasks.length ? `${kept} kept${pushed ? ` · ${pushed} pushed` : ""}` : "";
+  const left = rv.tasks.filter((t) => !rvActed[t.id] || rvActed[t.id].choice === "keep").length;
+  const pushed = rv.tasks.length - left;
+  $("rv-note").textContent = pushed ? `${pushed} pushed` : "";
+  $("rv-done").textContent = rv.tasks.length && left ? `Done · keep ${left}` : "Done";
 }
 async function queueReview(item) {
   await outboxAdd({ kind: "review", day_mode: rv.mode, day: rv.day, at: new Date().toISOString(), ...item });
@@ -812,15 +823,19 @@ async function queueReview(item) {
 }
 function reviewTap(e) {
   const b = e.target.closest("button"); if (!b) return;
-  if (b.dataset.keep) {
-    const t = rv.tasks.find((x) => x.id === b.dataset.keep);
-    if (!t || t.kept || rvActed[t.id]) return;
-    rvActed[t.id] = { choice: "keep" }; renderReview();
-    queueReview({ action: "review_keep", id: t.id });
-  } else if (b.dataset.push) {
+  if (b.dataset.push) {
     const t = rv.tasks.find((x) => x.id === b.dataset.push);
     if (t && (!rvActed[t.id] || rvActed[t.id].choice === "keep")) openPush(t);
   }
+}
+// v2.4: Done keeps every card that wasn't pushed (logged as review_keep, sent in the background).
+async function reviewDone() {
+  if (rv) for (const t of rv.tasks) {
+    if (t.kept || rvActed[t.id]) continue;
+    rvActed[t.id] = { choice: "keep" };
+    await outboxAdd({ kind: "review", day_mode: rv.mode, day: rv.day, at: new Date().toISOString(), action: "review_keep", id: t.id });
+  }
+  flush(); menu();
 }
 // Push sheet: say or type why, then choose. It closes the moment a choice is made.
 let puBlob = null, puExt = "", puRec = null, puChunks = [], puT0 = 0, puTimer = null;
@@ -837,7 +852,8 @@ function openPush(t) {
   $("pu-later").style.display = t.fixed ? "none" : "";
   $("pu-reason").value = ""; puBlob = null; puExt = "";
   $("pu-rec").classList.remove("on", "has"); $("pu-hint").textContent = "Tap to say why";
-  $("pu-why").style.display = ""; $("pu-release").style.display = "none";
+  $("pu-reason").classList.remove("on"); $("pu-type").style.display = "";
+  $("pu-why").style.display = "flex"; $("pu-release").style.display = "none";
   updatePushButtons();
   $("pu").classList.add("on");
 }
@@ -854,7 +870,7 @@ function stopPuRec(discard) {
 async function togglePuRec() {
   if (puRec?.state === "recording") return puRec.stop();
   try { stream ??= await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch { $("pu-hint").textContent = "Microphone blocked: type instead"; return; }
+  catch { $("pu-hint").textContent = "Microphone blocked"; showPuType(); return; }
   const [type, ext] = mime();
   puChunks = []; puRec = new MediaRecorder(stream, { mimeType: type });
   puRec.ondataavailable = (e) => e.data.size && puChunks.push(e.data);
@@ -871,6 +887,7 @@ async function togglePuRec() {
   const tick = () => { const s = Math.floor((Date.now() - puT0) / 1000); $("pu-hint").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}  ·  tap when done`; };
   tick(); puTimer = setInterval(tick, 500); updatePushButtons();
 }
+function showPuType() { $("pu-reason").classList.add("on"); $("pu-type").style.display = "none"; $("pu-reason").focus(); }
 function choosePush(choice, release = false) {
   const t = rvTask; if (!t) return;
   if (choice === "drop" && t.waiting?.length && !release) {
@@ -906,7 +923,8 @@ $("q-skip").onclick = skip;
 $("q-skip2").onclick = skip;
 $("q-send").onclick = sendTyped;
 $("rv-list").onclick = reviewTap;
-$("rv-done").onclick = () => menu();
+$("rv-done").onclick = reviewDone;
+$("pu-type").onclick = showPuType;
 $("pu-reason").oninput = updatePushButtons;
 $("pu-rec").onclick = togglePuRec;
 $("pu-later").onclick = () => choosePush("later");
