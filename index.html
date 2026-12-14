@@ -297,6 +297,9 @@
   </div></div>
 </section>
 <script>
+// Reflect v2.6 (14 Dec 2026, Dante's first try): sun's slider moves on stops (fine at the bottom, 2.5 h to 3 h one notch), sliders
+//   take their scale marks from the question (`input.marks`), water gets a litres slider and mood is back on the 1-5 row
+//   (both set by the function).
 // Reflect v2.5 (14 Dec 2026, Dante): numbers slide, picks tap, words speak. A fill-in question that carries `input`
 // (evening_reflection v6.9) shows it in place of the voice button: a tall thumb slider with a big readout and Next
 // (levels 1-5, sleep hours, sun minutes), a list of tap cards (Bristol stool pictures, drawn here; kind of day) or tick
@@ -786,9 +789,9 @@ function quickMode() {
   if (inp.type === "slider") {
     $("q-pick").style.display = "none"; $("q-slide").style.display = "";
     vsVal = null; setSlide(inp.start ?? inp.min);
-    const marks = inp.unit === "min" ? [0, 60, 120, 180] : inp.unit === "h" ? [0, 4, 8, 12] : [1, 2, 3, 4, 5];
-    $("vs-ticks").innerHTML = marks.filter((m) => m >= inp.min && m <= inp.max)
-      .map((m) => `<span style="bottom:${((m - inp.min) / (inp.max - inp.min)) * 100}%">${inp.unit === "min" ? (m ? m / 60 + " h" : "0") : m}</span>`).join("");
+    const marks = inp.marks ?? (inp.unit === "min" ? [0, 60, 120, 180] : inp.unit === "h" ? [0, 4, 8, 12] : [1, 2, 3, 4, 5]).map((v) => ({ v, label: inp.unit === "min" ? (v ? v / 60 + " h" : "0") : String(v) }));
+    $("vs-ticks").innerHTML = marks.filter((m) => m.v >= inp.min && m.v <= inp.max)
+      .map((m) => `<span style="bottom:${slidePct(m.v)}%">${m.label}</span>`).join("");
   } else {
     $("q-slide").style.display = "none"; $("q-pick").style.display = "";
     pkSel = new Set();
@@ -804,20 +807,26 @@ function fmtSlide(v, unit) {
   if (unit === "min") return v === 0 ? "<b>0</b><span>min</span>" : v < 60 ? `<b>${v}</b><span>min</span>` : `<b>${Math.floor(v / 60)}</b><span>h</span> <b>${v % 60 || ""}</b><span>${v % 60 ? "min" : ""}</span>`;
   return `<b>${v}</b>${unit ? `<span>${unit}</span>` : ""}`;
 }
+// v2.6: a slider with stops (sun) spaces its stops evenly, so small amounts get fine steps and big ones coarse.
+const nearStop = (st, v) => st.reduce((a, b, i) => Math.abs(b - v) < Math.abs(st[a] - v) ? i : a, 0);
+function slidePct(v) {
+  const inp = fCur.input;
+  return inp.stops ? (nearStop(inp.stops, v) / (inp.stops.length - 1)) * 100 : ((v - inp.min) / (inp.max - inp.min)) * 100;
+}
 function setSlide(v) {
   const inp = fCur?.input; if (!inp || inp.type !== "slider") return;
-  v = Math.min(inp.max, Math.max(inp.min, Math.round(v / inp.step) * inp.step));
+  v = inp.stops ? inp.stops[nearStop(inp.stops, v)] : Math.min(inp.max, Math.max(inp.min, Math.round(v / inp.step) * inp.step));
   v = Math.round(v * 100) / 100;
   if (v === vsVal) return;
   vsVal = v;
-  const pct = ((v - inp.min) / (inp.max - inp.min)) * 100;
+  const pct = slidePct(v);
   $("vs-fill").style.height = pct + "%"; $("vs-thumb").style.bottom = `calc(${pct}% - ${pct * 0.08}px)`;
   $("vs-read").innerHTML = fmtSlide(v, inp.unit);
 }
 function slideFrom(e) {
   const r = $("vs-track").getBoundingClientRect(), inp = fCur?.input; if (!inp) return;
   const f = 1 - Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
-  setSlide(inp.min + f * (inp.max - inp.min));
+  setSlide(inp.stops ? inp.stops[Math.round(f * (inp.stops.length - 1))] : inp.min + f * (inp.max - inp.min));
 }
 let vsDrag = false;
 $("vs-track").addEventListener("pointerdown", (e) => { vsDrag = true; $("vs-track").setPointerCapture(e.pointerId); slideFrom(e); e.preventDefault(); });
