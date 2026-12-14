@@ -107,6 +107,27 @@
   .quote { font-family: ui-serif, "New York", Georgia, serif; font-size: 26px; line-height: 1.35; }
   .quote-by { margin-top: 14px; font-family: -apple-system, system-ui, sans-serif; font-size: 15px; opacity: .55; }
   #s-q.rated #q-typing, #s-q.rated #q-scale { padding-left: 44px; }
+  /* v2.5: numbers slide (a tall thumb slider, no voice), picks tap (Bristol pictures, kind of day, med ticks). */
+  .vs { display: flex; align-items: center; justify-content: center; gap: 26px; width: 100%; }
+  .vs-read { min-width: 120px; text-align: right; font-family: ui-serif, "New York", Georgia, serif; font-variant-numeric: tabular-nums; }
+  .vs-read b { font-weight: 400; font-size: 58px; line-height: 1; color: var(--ink); }
+  .vs-read span { font-size: 22px; color: var(--dim); margin-left: 4px; }
+  .vs-track { position: relative; width: 68px; height: min(250px, 34vh); border-radius: 34px; background: #161a21;
+    border: 1px solid var(--faint); touch-action: none; cursor: pointer; overflow: hidden; }
+  .vs-fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--accent); opacity: .85; }
+  .vs-thumb { position: absolute; left: 10px; right: 10px; height: 8px; border-radius: 4px; background: var(--ink); }
+  .vs-ticks { position: relative; height: min(250px, 34vh); width: 44px; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .vs-ticks span { position: absolute; left: 0; transform: translateY(50%); }
+  .pick { width: 100%; display: flex; flex-direction: column; gap: 7px; }
+  .pk { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 46px; padding: 6px 14px; border-radius: 12px;
+    border: 1px solid var(--faint); background: #131820; color: var(--ink); font: inherit; font-size: 16px; text-align: left; }
+  .pk.tall { min-height: 58px; font-size: 18px; }
+  .pk svg { flex: none; width: 56px; height: 28px; }
+  .pk .n { color: var(--dim); font-variant-numeric: tabular-nums; width: 14px; }
+  .pk .lb { flex: 1; }
+  .pk .box { flex: none; width: 22px; height: 22px; border-radius: 6px; border: 1.5px solid var(--dim); }
+  .pk.on { border-color: var(--accent); background: #2a251c; }
+  .pk.on .box { background: var(--accent); border-color: var(--accent); }
   /* v2.1: the nightly line, where "All done for tonight" was, with the same rating blocks laid flat underneath. */
   .line { text-align: center; padding: 6px 4px; }
   .line .t { font-family: ui-serif, "New York", Georgia, serif; font-size: 25px; line-height: 1.3; }
@@ -230,10 +251,20 @@
     <div class="scale" id="q-scale-row"></div>
     <div class="links"><button id="q-speak">Speak</button><button id="q-type3">Type</button><button id="q-skip3">Skip</button></div>
   </div>
+  <div class="bottom" id="q-slide" style="display:none">
+    <div class="vs"><div class="vs-read" id="vs-read"></div><div class="vs-track" id="vs-track"><div class="vs-fill" id="vs-fill"></div><div class="vs-thumb" id="vs-thumb"></div></div><div class="vs-ticks" id="vs-ticks"></div></div>
+    <button class="primary" id="vs-next">Next</button>
+    <div class="links"><button id="vs-skip">Not yet</button></div>
+  </div>
+  <div class="bottom" id="q-pick" style="display:none">
+    <div class="pick" id="pk-list"></div>
+    <button class="primary" id="pk-next" style="display:none" disabled>Next</button>
+    <div class="links"><button id="pk-words">Add words</button><button id="pk-skip">Not yet</button></div>
+  </div>
   <div class="bottom" id="q-voice">
     <div class="hint" id="q-hint">Tap to answer</div>
     <button class="rec" id="q-rec" aria-label="Record"><i></i></button>
-    <div class="links"><button id="q-type">Type instead</button><button id="q-skip">Skip</button></div>
+    <div class="links"><button id="q-back-quick" style="display:none">Back</button><button id="q-type">Type instead</button><button id="q-skip">Skip</button></div>
   </div>
   <div class="bottom" id="q-typing" style="display:none">
     <textarea id="q-input" placeholder="Type your answer"></textarea>
@@ -266,6 +297,12 @@
   </div></div>
 </section>
 <script>
+// Reflect v2.5 (14 Dec 2026, Dante): numbers slide, picks tap, words speak. A fill-in question that carries `input`
+// (evening_reflection v6.9) shows it in place of the voice button: a tall thumb slider with a big readout and Next
+// (levels 1-5, sleep hours, sun minutes), a list of tap cards (Bristol stool pictures, drawn here; kind of day) or tick
+// rows (his regular meds and supplements, plus None). "Add words" / "Something else" opens voice for that question, and
+// Back returns to the cards. The wording-rating strip is hidden on these questions (two vertical 1-5 strips side by side
+// would be confusing, and their wording barely varies). Answers go as outbox kind "fill" with `value` or `picks`.
 // Reflect v2.4 (13 Dec 2026, Dante): Keep is gone; each card has Push, and Done keeps the rest. The push pop-up is
 // tighter, with the typing box hidden behind "Type instead".
 // Reflect v2.2 (13 Dec 2026, Dante): the task review. A menu row "Tomorrow's tasks" from 5pm ("Today's tasks" before)
@@ -366,7 +403,7 @@ async function send(item) {
       if (item.part) f.append("part", item.part);
       res = await fetch(ENDPOINT, { method: "POST", headers: { "x-capture-token": token() }, body: f, signal: ctl.signal });
     } else if (item.kind === "fill") {
-      const body = { action: "fill_in", kind: item.fill, part: item.part ?? null, about: item.about, question: item.question, text: item.text ?? "", value: item.value ?? null, recorded_at: item.at };
+      const body = { action: "fill_in", kind: item.fill, part: item.part ?? null, about: item.about, question: item.question, text: item.text ?? "", value: item.value ?? null, picks: item.picks ?? null, recorded_at: item.at };
       res = await fetch(ENDPOINT, { method: "POST", headers: { "x-capture-token": token(), "content-type": "application/json" }, body: JSON.stringify(body), signal: ctl.signal });
     } else if (item.kind === "audio") {
       const f = new FormData();
@@ -633,10 +670,14 @@ async function toggleRec() {
 }
 
 // ---------- Typing ----------
-function voiceMode() { $("q-scale").style.display = "none"; $("q-voice").style.display = ""; $("q-typing").style.display = "none"; $("q-hint").textContent = "Tap to answer"; }
-function scaleMode() { $("q-scale").style.display = ""; $("q-voice").style.display = "none"; $("q-typing").style.display = "none"; }
+function hideQuick() { $("q-slide").style.display = "none"; $("q-pick").style.display = "none"; }
+function voiceMode() {
+  $("q-scale").style.display = "none"; hideQuick(); $("q-voice").style.display = ""; $("q-typing").style.display = "none"; $("q-hint").textContent = "Tap to answer";
+  $("q-back-quick").style.display = mode === "fill" && fCur?.input ? "" : "none";
+}
+function scaleMode() { $("q-scale").style.display = ""; hideQuick(); $("q-voice").style.display = "none"; $("q-typing").style.display = "none"; }
 function typeMode() {
-  $("q-scale").style.display = "none";
+  $("q-scale").style.display = "none"; hideQuick();
   if (rec?.state === "recording") { rec.onstop = null; rec.stop(); clearInterval(timer); $("q-rec").classList.remove("on"); }
   $("q-voice").style.display = "none"; $("q-typing").style.display = ""; $("q-input").value = ""; $("q-input").focus();
 }
@@ -711,16 +752,95 @@ async function nextFill(first = false) {
   $("q-text").classList.add("fade");
   setTimeout(() => { renderFill(); $("q-text").classList.remove("fade"); }, 180);
 }
-function hideInputs() { $("q-scale").style.display = "none"; $("q-voice").style.display = "none"; $("q-typing").style.display = "none"; }
+function hideInputs() { $("q-scale").style.display = "none"; hideQuick(); $("q-voice").style.display = "none"; $("q-typing").style.display = "none"; }
 function renderFill() {
   if (!fCur) return;
   $("q-text").textContent = fCur.question;
-  showCount(); skipLabels(); renderRate();
+  showCount(); skipLabels();
+  if (fCur.input) { hideRate(); quickMode(); return; }  // v2.5
+  renderRate();
   if (fCur.scale) {
     $("q-scale-row").innerHTML = [1, 2, 3, 4, 5].map((n) => `<button data-n="${n}">${n}</button>`).join("");
     scaleMode();
   } else voiceMode();
 }
+// ---------- Quick inputs (v2.5) ----------
+// Bristol stool chart, drawn here (simple shapes, no outside images). Index = type - 1.
+const STOOL = (() => {
+  const c = "#a07a55", g = (inner) => `<svg viewBox="0 0 64 32" aria-hidden="true">${inner}</svg>`;
+  const dots = (a) => a.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`).join("");
+  return [
+    g(dots([[9, 17, 5], [21, 11, 4.5], [22, 23, 4], [34, 16, 5], [46, 11, 4.5], [55, 21, 4]])),
+    g(dots([[10, 16, 7], [19, 14, 7.5], [28, 17, 7], [37, 14, 7.5], [46, 17, 7], [54, 15, 6.5]])),
+    g(`<rect x="5" y="9" width="54" height="14" rx="7" fill="${c}"/><path d="M17 9l2 5M27 23l-2-5M38 9l1 4M49 23l-1-4" stroke="#0e1116" stroke-width="1.6" stroke-linecap="round"/>`),
+    g(`<path d="M8 21C20 7 36 27 56 12" stroke="${c}" stroke-width="10" stroke-linecap="round" fill="none"/>`),
+    g(`<ellipse cx="13" cy="18" rx="8" ry="6" fill="${c}"/><ellipse cx="32" cy="13" rx="7.5" ry="5.5" fill="${c}"/><ellipse cx="49" cy="19" rx="8" ry="6" fill="${c}"/>`),
+    g(`<g fill="${c}" opacity=".85">${dots([[14, 18, 7], [24, 14, 6], [31, 20, 7], [40, 15, 6.5], [49, 19, 7], [21, 22, 4], [44, 23, 4], [36, 10, 3], [55, 14, 3.5], [8, 13, 3]])}</g>`),
+    g(`<path d="M5 22Q17 15 30 20T59 20Q59 27 32 27Q5 27 5 22Z" fill="${c}" opacity=".6"/><circle cx="20" cy="11" r="2.2" fill="${c}" opacity=".6"/><circle cx="42" cy="9" r="1.8" fill="${c}" opacity=".6"/>`),
+  ];
+})();
+let vsVal = null, pkSel = new Set();
+function quickMode() {
+  const inp = fCur.input;
+  $("q-scale").style.display = "none"; $("q-voice").style.display = "none"; $("q-typing").style.display = "none";
+  if (inp.type === "slider") {
+    $("q-pick").style.display = "none"; $("q-slide").style.display = "";
+    vsVal = null; setSlide(inp.start ?? inp.min);
+    const marks = inp.unit === "min" ? [0, 60, 120, 180] : inp.unit === "h" ? [0, 4, 8, 12] : [1, 2, 3, 4, 5];
+    $("vs-ticks").innerHTML = marks.filter((m) => m >= inp.min && m <= inp.max)
+      .map((m) => `<span style="bottom:${((m - inp.min) / (inp.max - inp.min)) * 100}%">${inp.unit === "min" ? (m ? m / 60 + " h" : "0") : m}</span>`).join("");
+  } else {
+    $("q-slide").style.display = "none"; $("q-pick").style.display = "";
+    pkSel = new Set();
+    const many = inp.type === "ticks", opts = many ? [...inp.options, { value: "none", label: "None" }] : inp.options;
+    $("pk-list").innerHTML = opts.map((o) => `<button class="pk${inp.style ? "" : " tall"}" data-v="${o.value}">` +
+      (inp.style === "bristol" ? `${STOOL[Number(o.value) - 1] ?? ""}<span class="n">${o.value}</span>` : "") +
+      `<span class="lb">${o.label}</span>${many ? '<span class="box"></span>' : ""}</button>`).join("");
+    $("pk-next").style.display = many ? "" : "none"; $("pk-next").disabled = true;
+    $("pk-words").textContent = inp.words || "Add words";
+  }
+}
+function fmtSlide(v, unit) {
+  if (unit === "min") return v === 0 ? "<b>0</b><span>min</span>" : v < 60 ? `<b>${v}</b><span>min</span>` : `<b>${Math.floor(v / 60)}</b><span>h</span> <b>${v % 60 || ""}</b><span>${v % 60 ? "min" : ""}</span>`;
+  return `<b>${v}</b>${unit ? `<span>${unit}</span>` : ""}`;
+}
+function setSlide(v) {
+  const inp = fCur?.input; if (!inp || inp.type !== "slider") return;
+  v = Math.min(inp.max, Math.max(inp.min, Math.round(v / inp.step) * inp.step));
+  v = Math.round(v * 100) / 100;
+  if (v === vsVal) return;
+  vsVal = v;
+  const pct = ((v - inp.min) / (inp.max - inp.min)) * 100;
+  $("vs-fill").style.height = pct + "%"; $("vs-thumb").style.bottom = `calc(${pct}% - ${pct * 0.08}px)`;
+  $("vs-read").innerHTML = fmtSlide(v, inp.unit);
+}
+function slideFrom(e) {
+  const r = $("vs-track").getBoundingClientRect(), inp = fCur?.input; if (!inp) return;
+  const f = 1 - Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+  setSlide(inp.min + f * (inp.max - inp.min));
+}
+let vsDrag = false;
+$("vs-track").addEventListener("pointerdown", (e) => { vsDrag = true; $("vs-track").setPointerCapture(e.pointerId); slideFrom(e); e.preventDefault(); });
+$("vs-track").addEventListener("pointermove", (e) => { if (vsDrag) slideFrom(e); });
+$("vs-track").addEventListener("pointerup", () => { vsDrag = false; });
+$("vs-track").addEventListener("pointercancel", () => { vsDrag = false; });
+async function quickSend(extra) {
+  if (!fCur) return;
+  await outboxAdd({ kind: "fill", ...fillBase(), ...extra }); flush(); answered();
+  setTimeout(() => nextFill(), 150);
+}
+function slideNext() { if (vsVal != null) quickSend({ value: vsVal }); }
+function pickTap(e) {
+  const b = e.target.closest(".pk"); if (!b || !fCur?.input) return;
+  const v = b.dataset.v;
+  if (fCur.input.type === "pick") { b.classList.add("on"); $("pk-list").onclick = null; quickSend({ picks: [v] }).then(() => { $("pk-list").onclick = pickTap; }); return; }
+  if (v === "none") pkSel = pkSel.has("none") ? new Set() : new Set(["none"]);
+  else { pkSel.delete("none"); pkSel.has(v) ? pkSel.delete(v) : pkSel.add(v); }
+  $("pk-list").querySelectorAll(".pk").forEach((el) => el.classList.toggle("on", pkSel.has(el.dataset.v)));
+  $("pk-next").disabled = !pkSel.size;
+}
+function ticksNext() { if (pkSel.size) quickSend({ picks: [...pkSel] }); }
+
 function showCount() { $("q-dots").innerHTML = `<span class="count">${fCount} today</span>`; }
 function fillBase() { return { fill: fCur.kind, part: fCur.part || null, about: fCur.about, question: fCur.question, at: new Date().toISOString() }; }
 function answered() { if (mode === "fill") { fCount++; showCount(); if (fCur) rememberAsked(fCur.key); } }
@@ -918,7 +1038,14 @@ $("q-done").onclick = () => fillDone(`${fCount} filled in today.`);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && $("s-menu").classList.contains("on")) menu(); });
 $("q-rec").onclick = toggleRec;
 $("q-type").onclick = typeMode;
-$("q-voice-back").onclick = () => (mode === "fill" && fCur?.scale ? scaleMode() : voiceMode());
+$("q-voice-back").onclick = () => (mode === "fill" && fCur?.scale && !fCur?.input ? scaleMode() : voiceMode());
+$("q-back-quick").onclick = () => { if (rec?.state === "recording") { rec.onstop = null; rec.stop(); clearInterval(timer); $("q-rec").classList.remove("on"); } if (fCur?.input) quickMode(); };
+$("vs-next").onclick = slideNext;
+$("vs-skip").onclick = skip;
+$("pk-list").onclick = pickTap;
+$("pk-next").onclick = ticksNext;
+$("pk-skip").onclick = skip;
+$("pk-words").onclick = voiceMode;
 $("q-skip").onclick = skip;
 $("q-skip2").onclick = skip;
 $("q-send").onclick = sendTyped;
