@@ -128,6 +128,13 @@
   .pk .box { flex: none; width: 22px; height: 22px; border-radius: 6px; border: 1.5px solid var(--dim); }
   .pk.on { border-color: var(--accent); background: #2a251c; }
   .pk.on .box { background: var(--accent); border-color: var(--accent); }
+  /* v2.7: the evening sort. His note in serif, the question small above it, rooms as tap cards. */
+  .sort-q { font-family: -apple-system, system-ui, sans-serif; font-size: 15px; color: var(--dim); margin-bottom: 12px; }
+  .sort-note { font-size: 21px; line-height: 1.35; max-height: 30vh; overflow-y: auto; }
+  .pick.rooms { max-height: 46vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .pk .tag { flex: none; font-size: 12px; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 1px 7px; }
+  .pk .hint { display: block; font-size: 12px; color: var(--dim); margin-top: 2px; line-height: 1.3; }
+  .pk.quiet { color: var(--dim); }
   /* v2.1: the nightly line, where "All done for tonight" was, with the same rating blocks laid flat underneath. */
   .line { text-align: center; padding: 6px 4px; }
   .line .t { font-family: ui-serif, "New York", Georgia, serif; font-size: 25px; line-height: 1.3; }
@@ -297,6 +304,11 @@
   </div></div>
 </section>
 <script>
+// Reflect v2.7 (15 Dec 2026, Dante): the evening sort (evening_reflection v6.12). Notes the doorman wasn't sure about
+//   come first in Fill in: his words in serif under "Where does this belong?", then tap cards: the doorman's guess
+//   (tagged), the two rooms he picks most, "Other…" (every room with its description; Back returns) and "Leave as note".
+//   A tap sends outbox kind "sort" (door action sort, guess_id + room) and moves on; "Not yet" works as for any fill-in.
+//   The menu's Fill in line counts notes to sort separately. The felt-and-logged table shows sleep's logged side in hours.
 // Reflect v2.6 (14 Dec 2026, Dante's first try): sun's slider moves on stops (fine at the bottom, 2.5 h to 3 h one notch), sliders
 //   take their scale marks from the question (`input.marks`), water gets a litres slider and mood is back on the 1-5 row
 //   (both set by the function).
@@ -424,6 +436,8 @@ async function send(item) {
         ? { action: "fill_rate", question: item.question, kind: item.fill, about: item.about, rating: item.rating, rated_at: item.at }
         : item.kind === "readback_rate"
         ? { action: "readback_rate", id: item.id, rating: item.rating, rated_at: item.at }
+        : item.kind === "sort"
+        ? { action: "sort", guess_id: item.guess_id, room: item.room, recorded_at: item.at }
         : { action: "finish", journal_day: item.day, set: item.set, shown: item.shown };
       res = await fetch(ENDPOINT, { method: "POST", headers: { "x-capture-token": token(), "content-type": "application/json" }, body: JSON.stringify(body), signal: ctl.signal });
     }
@@ -460,7 +474,7 @@ async function menu(note) {
   try { menuData = await get(`?menu=true&exclude=${encodeURIComponent(askedKeys().join(","))}`); } catch (e) { return failed(e, () => menu()); }
   const m = menuData, rows = [];
   if (m.catch_up) rows.push(`<button class="item" data-go="catch"><div><div class="t">${esc(m.catch_up.title.replace(/^Catch up: /, "").replace(/^./, (c) => c.toUpperCase()))}</div><div class="s">Catch up</div></div></button>`);
-  if (m.fill_in?.waiting) rows.push(`<button class="item" data-go="fill"><div><div class="t">Fill in</div><div class="s">${m.fill_in.waiting} thing${m.fill_in.waiting > 1 ? "s" : ""} to top up</div></div><div class="n">${m.fill_in.count}</div></button>`);
+  if (m.fill_in?.waiting) rows.push(`<button class="item" data-go="fill"><div><div class="t">Fill in</div><div class="s">${fillLine(m.fill_in)}</div></div><div class="n">${m.fill_in.count}</div></button>`);
   const later = m.tonight?.status === "ready" && !evening(m.journal_day);
   if (m.tonight?.status === "ready" && !later) rows.push(`<button class="item main" data-go="tonight"><div><div class="t">${esc(m.tonight.title)}</div><div class="s">Tonight</div></div></button>`);
   const line = m.tonight?.status === "done" && m.readback?.text ? m.readback : null;
@@ -483,6 +497,13 @@ async function menu(note) {
 }
 // v1.7: it's evening from 7pm; between midnight and 12:30am the journal day is still yesterday's, so that counts too.
 const EVENING_HOUR = 19;
+// v2.7: readings to top up and notes to sort, counted apart.
+function fillLine(f) {
+  const sorts = f.sort || 0, rest = Math.max(0, f.waiting - sorts), parts = [];
+  if (rest) parts.push(`${rest} thing${rest > 1 ? "s" : ""} to top up`);
+  if (sorts) parts.push(`${sorts} note${sorts > 1 ? "s" : ""} to sort`);
+  return parts.join(", ");
+}
 function evening(journalDay) {
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -583,7 +604,7 @@ async function scoresDone() {
   flush();
   $("cmp-table").innerHTML = `<tr><th></th><th>Felt</th><th>Logged</th></tr>` + list.scores.map((s) =>
     `<tr><td>${s.label}</td><td class="f">${felt[s.measure] ?? '<span class="none">–</span>'}</td>` +
-    `<td class="l">${s.logged != null ? s.logged.toFixed(1) : '<span class="none">not logged</span>'}</td></tr>`).join("");
+    `<td class="l">${s.logged != null ? s.logged.toFixed(1) + (s.unit ? " " + s.unit : "") : '<span class="none">not logged</span>'}</td></tr>`).join("");
   const days = Math.max(0, ...list.scores.map((s) => s.days || 0));
   $("cmp-sub").textContent = days ? `Logged = your average across ${days} day${days > 1 ? "s" : ""} with readings.` : "Nothing was logged in this period.";
   show("s-compare");
@@ -758,7 +779,8 @@ async function nextFill(first = false) {
 function hideInputs() { $("q-scale").style.display = "none"; hideQuick(); $("q-voice").style.display = "none"; $("q-typing").style.display = "none"; }
 function renderFill() {
   if (!fCur) return;
-  $("q-text").textContent = fCur.question;
+  if (fCur.kind === "sort") $("q-text").innerHTML = `<div><div class="sort-q">${esc(fCur.question)}${fCur.about_label ? ` · ${esc(fCur.about_label)}` : ""}</div><div class="sort-note">${esc(fCur.note)}</div></div>`;
+  else $("q-text").textContent = fCur.question;
   showCount(); skipLabels();
   if (fCur.input) { hideRate(); quickMode(); return; }  // v2.5
   renderRate();
@@ -792,8 +814,12 @@ function quickMode() {
     const marks = inp.marks ?? (inp.unit === "min" ? [0, 60, 120, 180] : inp.unit === "h" ? [0, 4, 8, 12] : [1, 2, 3, 4, 5]).map((v) => ({ v, label: inp.unit === "min" ? (v ? v / 60 + " h" : "0") : String(v) }));
     $("vs-ticks").innerHTML = marks.filter((m) => m.v >= inp.min && m.v <= inp.max)
       .map((m) => `<span style="bottom:${slidePct(m.v)}%">${m.label}</span>`).join("");
+  } else if (inp.type === "rooms") {
+    $("q-slide").style.display = "none"; $("q-pick").style.display = "";
+    roomCards(false);
   } else {
     $("q-slide").style.display = "none"; $("q-pick").style.display = "";
+    $("pk-list").classList.remove("rooms"); $("pk-words").style.display = "";
     pkSel = new Set();
     const many = inp.type === "ticks", opts = many ? [...inp.options, { value: "none", label: "None" }] : inp.options;
     $("pk-list").innerHTML = opts.map((o) => `<button class="pk${inp.style ? "" : " tall"}" data-v="${o.value}">` +
@@ -802,6 +828,28 @@ function quickMode() {
     $("pk-next").style.display = many ? "" : "none"; $("pk-next").disabled = true;
     $("pk-words").textContent = inp.words || "Add words";
   }
+}
+// v2.7: the evening sort's cards. all = false: the guess and two frequent rooms, Other…, Leave as note.
+function roomCards(all) {
+  const inp = fCur.input, list = $("pk-list");
+  list.classList.toggle("rooms", all);
+  const card = (o, extra = "") => `<button class="pk tall${extra}" data-room="${esc(o.value)}"><span class="lb">${esc(o.label)}` +
+    (o.hint ? `<span class="hint">${esc(o.hint)}</span>` : "") + `</span>${o.guess ? '<span class="tag">guess</span>' : ""}</button>`;
+  list.innerHTML = all
+    ? `<button class="pk quiet" data-room="__back"><span class="lb">← Back</span></button>` + inp.all.map((o) => card({ ...o, guess: o.value === inp.guessed })).join("")
+    : inp.options.map((o) => card(o)).join("") + `<button class="pk tall quiet" data-room="__other"><span class="lb">Other…</span></button>` +
+      `<button class="pk tall quiet" data-room="${esc(inp.leave || "notes")}"><span class="lb">Leave as note</span></button>`;
+  list.scrollTop = 0;
+  $("pk-next").style.display = "none"; $("pk-words").style.display = "none";
+}
+async function roomTap(b) {
+  const room = b.dataset.room;
+  if (room === "__other") return roomCards(true);
+  if (room === "__back") return roomCards(false);
+  b.classList.add("on"); $("pk-list").onclick = null;
+  const cur = fCur;
+  await outboxAdd({ kind: "sort", guess_id: cur.guess_id, room, at: new Date().toISOString() }); flush(); answered();
+  setTimeout(() => { $("pk-list").onclick = pickTap; nextFill(); }, 150);
 }
 function fmtSlide(v, unit) {
   if (unit === "min") return v === 0 ? "<b>0</b><span>min</span>" : v < 60 ? `<b>${v}</b><span>min</span>` : `<b>${Math.floor(v / 60)}</b><span>h</span> <b>${v % 60 || ""}</b><span>${v % 60 ? "min" : ""}</span>`;
@@ -841,6 +889,7 @@ async function quickSend(extra) {
 function slideNext() { if (vsVal != null) quickSend({ value: vsVal }); }
 function pickTap(e) {
   const b = e.target.closest(".pk"); if (!b || !fCur?.input) return;
+  if (fCur.input.type === "rooms") return roomTap(b);  // v2.7
   const v = b.dataset.v;
   if (fCur.input.type === "pick") { b.classList.add("on"); $("pk-list").onclick = null; quickSend({ picks: [v] }).then(() => { $("pk-list").onclick = pickTap; }); return; }
   if (v === "none") pkSel = pkSel.has("none") ? new Set() : new Set(["none"]);
