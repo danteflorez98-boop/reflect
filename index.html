@@ -304,6 +304,9 @@
   </div></div>
 </section>
 <script>
+// Reflect v2.8 (15 Dec 2026, Dante's first sort): "Say where…" in the sort opens voice (or Type instead) so he can say
+//   where a note belongs in his own words; Back returns to the cards. Sent as outbox kind "sort" with `said`, or
+//   "sort_audio" (door action sort, multipart). Words that fit no room are kept as a suggestion for the monthly review.
 // Reflect v2.7 (15 Dec 2026, Dante): the evening sort (evening_reflection v6.12). Notes the doorman wasn't sure about
 //   come first in Fill in: his words in serif under "Where does this belong?", then tap cards: the doorman's guess
 //   (tagged), the two rooms he picks most, "Other…" (every room with its description; Back returns) and "Leave as note".
@@ -410,7 +413,12 @@ async function send(item) {
   try {
     if (item.kind === "review") return await sendReview(item, ctl.signal);  // v2.3: review taps go to the Today door
     let res;
-    if (item.kind === "fill_audio") {
+    if (item.kind === "sort_audio") {  // v2.8
+      const f = new FormData();
+      f.append("audio", item.blob, `sort__${item.guess_id}.${item.ext}`);
+      f.append("action", "sort"); f.append("guess_id", item.guess_id); f.append("recorded_at", item.at);
+      res = await fetch(ENDPOINT, { method: "POST", headers: { "x-capture-token": token() }, body: f, signal: ctl.signal });
+    } else if (item.kind === "fill_audio") {
       const f = new FormData();
       f.append("audio", item.blob, `fill_in__${item.fill}.${item.ext}`);
       f.append("action", "fill_in"); f.append("kind", item.fill); f.append("about", item.about.join(","));
@@ -437,7 +445,7 @@ async function send(item) {
         : item.kind === "readback_rate"
         ? { action: "readback_rate", id: item.id, rating: item.rating, rated_at: item.at }
         : item.kind === "sort"
-        ? { action: "sort", guess_id: item.guess_id, room: item.room, recorded_at: item.at }
+        ? { action: "sort", guess_id: item.guess_id, room: item.room ?? "", said: item.said ?? "", recorded_at: item.at }
         : { action: "finish", journal_day: item.day, set: item.set, shown: item.shown };
       res = await fetch(ENDPOINT, { method: "POST", headers: { "x-capture-token": token(), "content-type": "application/json" }, body: JSON.stringify(body), signal: ctl.signal });
     }
@@ -684,7 +692,8 @@ async function toggleRec() {
     const secs = (Date.now() - t0) / 1000;
     if (secs < 1) { $("q-hint").textContent = "Tap to answer"; return; }  // a mis-tap, not an answer
     const blob = new Blob(chunks, { type });
-    if (mode === "fill") await outboxAdd({ kind: "fill_audio", ...fillBase(), blob, ext });
+    if (mode === "fill" && fCur?.kind === "sort") await outboxAdd({ kind: "sort_audio", guess_id: fCur.guess_id, blob, ext, at: new Date().toISOString() });  // v2.8
+    else if (mode === "fill") await outboxAdd({ kind: "fill_audio", ...fillBase(), blob, ext });
     else await outboxAdd({ kind: "audio", ...base(), blob, ext });
     flush(); answered(); next();
   };
@@ -708,7 +717,8 @@ function typeMode() {
 async function sendTyped() {
   const text = $("q-input").value.trim();
   if (text) {
-    if (mode === "fill") await outboxAdd({ kind: "fill", ...fillBase(), text });
+    if (mode === "fill" && fCur?.kind === "sort") await outboxAdd({ kind: "sort", guess_id: fCur.guess_id, said: text, at: new Date().toISOString() });  // v2.8
+    else if (mode === "fill") await outboxAdd({ kind: "fill", ...fillBase(), text });
     else await outboxAdd({ kind: "text", ...base(), text });
     flush(); answered();
   }
@@ -838,6 +848,7 @@ function roomCards(all) {
   list.innerHTML = all
     ? `<button class="pk quiet" data-room="__back"><span class="lb">← Back</span></button>` + inp.all.map((o) => card({ ...o, guess: o.value === inp.guessed })).join("")
     : inp.options.map((o) => card(o)).join("") + `<button class="pk tall quiet" data-room="__other"><span class="lb">Other…</span></button>` +
+      `<button class="pk tall quiet" data-room="__say"><span class="lb">Say where…</span></button>` +
       `<button class="pk tall quiet" data-room="${esc(inp.leave || "notes")}"><span class="lb">Leave as note</span></button>`;
   list.scrollTop = 0;
   $("pk-next").style.display = "none"; $("pk-words").style.display = "none";
@@ -846,6 +857,7 @@ async function roomTap(b) {
   const room = b.dataset.room;
   if (room === "__other") return roomCards(true);
   if (room === "__back") return roomCards(false);
+  if (room === "__say") { voiceMode(); $("q-hint").textContent = "Say where it belongs"; return; }  // v2.8
   b.classList.add("on"); $("pk-list").onclick = null;
   const cur = fCur;
   await outboxAdd({ kind: "sort", guess_id: cur.guess_id, room, at: new Date().toISOString() }); flush(); answered();
