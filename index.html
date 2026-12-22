@@ -133,8 +133,19 @@
   .sort-note { font-size: 21px; line-height: 1.35; max-height: 30vh; overflow-y: auto; }
   .pick.rooms { max-height: 46vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
   .pk .tag { flex: none; font-size: 12px; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 1px 7px; }
-  .pk .hint { display: block; font-size: 12px; color: var(--dim); margin-top: 2px; line-height: 1.3; }
+  .pk .hint { display: block; height: auto; min-height: 0; font-size: 12px; color: var(--dim); margin-top: 2px; line-height: 1.3; }
   .pk.quiet { color: var(--dim); }
+  /* v2.9: placing a task. */
+  .pl-title { font-size: 25px; line-height: 1.25; }
+  .pl-words { font-family: -apple-system, system-ui, sans-serif; font-size: 15px; line-height: 1.4; color: var(--dim); margin-top: 10px; max-height: 18vh; overflow-y: auto; }
+  .pick.rooms > * { flex: none; }
+  .pl-why { margin-top: 6px; opacity: .8; font-size: 14px; }
+  .pk.pl-guess { position: relative; }
+  .pk.pl-guess .lb { padding-right: 60px; }
+  .pk.pl-guess .tag { position: absolute; right: 14px; top: 14px; }
+  .pl-row { display: flex; gap: 7px; }
+  .pl-row .pk { min-height: 46px; font-size: 16px; }
+  .pl-find { position: sticky; top: 0; z-index: 1; width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--faint); background: #131820; color: var(--ink); font: inherit; font-size: 16px; }
   /* v2.1: the nightly line, where "All done for tonight" was, with the same rating blocks laid flat underneath. */
   .line { text-align: center; padding: 6px 4px; }
   .line .t { font-family: ui-serif, "New York", Georgia, serif; font-size: 25px; line-height: 1.3; }
@@ -304,6 +315,11 @@
   </div></div>
 </section>
 <script>
+// Reflect v2.9 (22 Dec 2026, Dante): "Where does this go?" (evening_reflection v6.14). Tasks the doorman wasn't sure where to
+//   put come first in Fill in, and stay out of Today until answered: the task's title, his words, then cards: the guess
+//   (tagged), the runner-up, "Already a task…" and "Other…" (every task or home, with a search box), "Say where…" and
+//   "Not a task". Sent as outbox kind "place" (choice, id or said) or "place_audio". Words it can't make out come back
+//   as the same question a few hours later. The menu counts them as "N tasks to place".
 // Reflect v2.8 (15 Dec 2026, Dante's first sort): "Say where…" in the sort opens voice (or Type instead) so he can say
 //   where a note belongs in his own words; Back returns to the cards. Sent as outbox kind "sort" with `said`, or
 //   "sort_audio" (door action sort, multipart). Words that fit no room are kept as a suggestion for the monthly review.
@@ -409,14 +425,14 @@ function flush() {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function send(item) {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), item.kind === "audio" || item.kind === "fill_audio" || item.blob ? 60000 : 30000);  // a stuck upload gives up
+  const timer = setTimeout(() => ctl.abort(), item.kind === "audio" || item.kind === "fill_audio" || item.kind === "place" || item.kind === "sort" || item.blob ? 60000 : 30000);  // a stuck upload gives up
   try {
     if (item.kind === "review") return await sendReview(item, ctl.signal);  // v2.3: review taps go to the Today door
     let res;
-    if (item.kind === "sort_audio") {  // v2.8
-      const f = new FormData();
-      f.append("audio", item.blob, `sort__${item.guess_id}.${item.ext}`);
-      f.append("action", "sort"); f.append("guess_id", item.guess_id); f.append("recorded_at", item.at);
+    if (item.kind === "sort_audio" || item.kind === "place_audio") {  // v2.8, v2.9
+      const f = new FormData(), action = item.kind === "place_audio" ? "place" : "sort";
+      f.append("audio", item.blob, `${action}__${item.guess_id}.${item.ext}`);
+      f.append("action", action); f.append("guess_id", item.guess_id); f.append("recorded_at", item.at);
       res = await fetch(ENDPOINT, { method: "POST", headers: { "x-capture-token": token() }, body: f, signal: ctl.signal });
     } else if (item.kind === "fill_audio") {
       const f = new FormData();
@@ -446,6 +462,8 @@ async function send(item) {
         ? { action: "readback_rate", id: item.id, rating: item.rating, rated_at: item.at }
         : item.kind === "sort"
         ? { action: "sort", guess_id: item.guess_id, room: item.room ?? "", said: item.said ?? "", recorded_at: item.at }
+        : item.kind === "place"
+        ? { action: "place", guess_id: item.guess_id, choice: item.choice ?? "", id: item.id ?? null, said: item.said ?? "", recorded_at: item.at }
         : { action: "finish", journal_day: item.day, set: item.set, shown: item.shown };
       res = await fetch(ENDPOINT, { method: "POST", headers: { "x-capture-token": token(), "content-type": "application/json" }, body: JSON.stringify(body), signal: ctl.signal });
     }
@@ -507,7 +525,8 @@ async function menu(note) {
 const EVENING_HOUR = 19;
 // v2.7: readings to top up and notes to sort, counted apart.
 function fillLine(f) {
-  const sorts = f.sort || 0, rest = Math.max(0, f.waiting - sorts), parts = [];
+  const sorts = f.sort || 0, places = f.place || 0, rest = Math.max(0, f.waiting - sorts - places), parts = [];
+  if (places) parts.push(`${places} task${places > 1 ? "s" : ""} to place`);  // v2.9: first, since they wait out of Today
   if (rest) parts.push(`${rest} thing${rest > 1 ? "s" : ""} to top up`);
   if (sorts) parts.push(`${sorts} note${sorts > 1 ? "s" : ""} to sort`);
   return parts.join(", ");
@@ -692,6 +711,7 @@ async function toggleRec() {
     const secs = (Date.now() - t0) / 1000;
     if (secs < 1) { $("q-hint").textContent = "Tap to answer"; return; }  // a mis-tap, not an answer
     const blob = new Blob(chunks, { type });
+    if (mode === "fill" && fCur?.kind === "place") { await outboxAdd({ kind: "place_audio", guess_id: fCur.guess_id, blob, ext, at: new Date().toISOString() }); flush(); saidPlace(); return next(); }  // v2.9
     if (mode === "fill" && fCur?.kind === "sort") await outboxAdd({ kind: "sort_audio", guess_id: fCur.guess_id, blob, ext, at: new Date().toISOString() });  // v2.8
     else if (mode === "fill") await outboxAdd({ kind: "fill_audio", ...fillBase(), blob, ext });
     else await outboxAdd({ kind: "audio", ...base(), blob, ext });
@@ -717,6 +737,7 @@ function typeMode() {
 async function sendTyped() {
   const text = $("q-input").value.trim();
   if (text) {
+    if (mode === "fill" && fCur?.kind === "place") { await outboxAdd({ kind: "place", guess_id: fCur.guess_id, said: text, at: new Date().toISOString() }); flush(); saidPlace(); $("q-input").blur(); return next(); }  // v2.9
     if (mode === "fill" && fCur?.kind === "sort") await outboxAdd({ kind: "sort", guess_id: fCur.guess_id, said: text, at: new Date().toISOString() });  // v2.8
     else if (mode === "fill") await outboxAdd({ kind: "fill", ...fillBase(), text });
     else await outboxAdd({ kind: "text", ...base(), text });
@@ -789,7 +810,8 @@ async function nextFill(first = false) {
 function hideInputs() { $("q-scale").style.display = "none"; hideQuick(); $("q-voice").style.display = "none"; $("q-typing").style.display = "none"; }
 function renderFill() {
   if (!fCur) return;
-  if (fCur.kind === "sort") $("q-text").innerHTML = `<div><div class="sort-q">${esc(fCur.question)}${fCur.about_label ? ` · ${esc(fCur.about_label)}` : ""}</div><div class="sort-note">${esc(fCur.note)}</div></div>`;
+  if (fCur.kind === "place") $("q-text").innerHTML = `<div><div class="sort-q">${esc(fCur.question)}${fCur.about_label ? ` · ${esc(fCur.about_label)}` : ""}</div><div class="pl-title">${esc(fCur.title)}</div><div class="pl-words">“${esc(fCur.note)}”<div class="pl-why">${esc(fCur.said ? `Last time you said “${fCur.said}”, and I couldn't tell which one that is.` : fCur.why || "")}</div></div></div>`;
+  else if (fCur.kind === "sort") $("q-text").innerHTML = `<div><div class="sort-q">${esc(fCur.question)}${fCur.about_label ? ` · ${esc(fCur.about_label)}` : ""}</div><div class="sort-note">${esc(fCur.note)}</div></div>`;
   else $("q-text").textContent = fCur.question;
   showCount(); skipLabels();
   if (fCur.input) { hideRate(); quickMode(); return; }  // v2.5
@@ -827,6 +849,9 @@ function quickMode() {
   } else if (inp.type === "rooms") {
     $("q-slide").style.display = "none"; $("q-pick").style.display = "";
     roomCards(false);
+  } else if (inp.type === "places") {  // v2.9
+    $("q-slide").style.display = "none"; $("q-pick").style.display = "";
+    placeCards(); loadPlaces();
   } else {
     $("q-slide").style.display = "none"; $("q-pick").style.display = "";
     $("pk-list").classList.remove("rooms"); $("pk-words").style.display = "";
@@ -861,6 +886,44 @@ async function roomTap(b) {
   b.classList.add("on"); $("pk-list").onclick = null;
   const cur = fCur;
   await outboxAdd({ kind: "sort", guess_id: cur.guess_id, room, at: new Date().toISOString() }); flush(); answered();
+  setTimeout(() => { $("pk-list").onclick = pickTap; nextFill(); }, 150);
+}
+// v2.9: where a task goes. Four ways to answer beyond the two best guesses; the full lists load quietly behind the cards.
+let places = null, placesLoading = null;
+function loadPlaces() { return placesLoading ??= get("?places=true").then((d) => { places = d; }).catch(() => {}).finally(() => { placesLoading = null; }); }
+function saidPlace() { fCount++; showCount(); if (fCur) notYet(fCur.key); }  // if his words were clear it won't be asked again; if not, it comes back later
+function placeCards() {
+  const inp = fCur.input, list = $("pk-list");
+  list.classList.add("rooms");
+  const card = (o) => `<button class="pk tall${o.guess ? " pl-guess" : ""}" data-choice="${o.value}"><span class="lb">${esc(o.label)}${o.hint ? `<span class="hint">${esc(o.hint)}</span>` : ""}</span>${o.guess ? '<span class="tag">guess</span>' : ""}</button>`;
+  const q = (v, t) => `<button class="pk quiet" data-choice="${v}"><span class="lb">${t}</span></button>`;
+  list.innerHTML = inp.options.map(card).join("") + `<div class="pl-row">${q("__tasks", "Already a task…")}${q("__homes", "Other…")}</div><div class="pl-row">${q("__say", "Say where…")}${inp.leave_out ? "" : q("not_a_task", "Not a task")}</div>`;
+  list.scrollTop = 0;
+  $("pk-next").style.display = "none"; $("pk-words").style.display = "none";
+}
+async function placeList(which) {
+  const list = $("pk-list"), cur = fCur;
+  list.innerHTML = `<button class="pk quiet" data-choice="__back"><span class="lb">← Back</span></button><div class="small">Loading…</div>`;
+  if (!places) await loadPlaces();
+  if (fCur !== cur) return;
+  if (!places?.[which]) { list.innerHTML = `<button class="pk quiet" data-choice="__back"><span class="lb">← Back</span></button><div class="small">Can't load the list. Try Say where…</div>`; return; }
+  list.innerHTML = `<button class="pk quiet" data-choice="__back"><span class="lb">← Back</span></button><input class="pl-find" type="search" placeholder="${which === "homes" ? "Search homes" : "Search tasks"}" autocapitalize="off" autocomplete="off"><div class="pick" id="pl-hits"></div>`;
+  const hits = () => {
+    const w = list.querySelector(".pl-find").value.toLowerCase().split(/\s+/).filter(Boolean);
+    const found = places[which].filter((o) => { const t = `${o.label} ${o.hint}`.toLowerCase(); return w.every((x) => t.includes(x)); });
+    $("pl-hits").innerHTML = found.slice(0, 40).map((o) => `<button class="pk" data-choice="${which === "homes" ? "home" : "task"}" data-id="${o.id}"><span class="lb">${esc(o.label)}${o.hint ? `<span class="hint">${esc(o.hint)}</span>` : ""}</span></button>`).join("")
+      + (found.length > 40 ? `<div class="small">${found.length - 40} more: keep typing</div>` : found.length ? "" : `<div class="small">Nothing matches</div>`);
+  };
+  list.querySelector(".pl-find").oninput = hits; hits(); list.scrollTop = 0;
+}
+async function placeTap(b) {
+  const c = b.dataset.choice;
+  if (c === "__tasks") return placeList("tasks");
+  if (c === "__homes") return placeList("homes");
+  if (c === "__back") return placeCards();
+  if (c === "__say") { voiceMode(); $("q-hint").textContent = "Say where it goes"; return; }
+  b.classList.add("on"); $("pk-list").onclick = null;
+  await outboxAdd({ kind: "place", guess_id: fCur.guess_id, choice: c, id: b.dataset.id, at: new Date().toISOString() }); flush(); answered();
   setTimeout(() => { $("pk-list").onclick = pickTap; nextFill(); }, 150);
 }
 function fmtSlide(v, unit) {
@@ -902,6 +965,7 @@ function slideNext() { if (vsVal != null) quickSend({ value: vsVal }); }
 function pickTap(e) {
   const b = e.target.closest(".pk"); if (!b || !fCur?.input) return;
   if (fCur.input.type === "rooms") return roomTap(b);  // v2.7
+  if (fCur.input.type === "places") return placeTap(b);  // v2.9
   const v = b.dataset.v;
   if (fCur.input.type === "pick") { b.classList.add("on"); $("pk-list").onclick = null; quickSend({ picks: [v] }).then(() => { $("pk-list").onclick = pickTap; }); return; }
   if (v === "none") pkSel = pkSel.has("none") ? new Set() : new Set(["none"]);
