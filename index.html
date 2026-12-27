@@ -323,6 +323,8 @@
   </div></div>
 </section>
 <script>
+// Reflect v2.11 (27 Dec 2026, Dante): the "Tomorrow's tasks" row is hidden (SHOW_TOMORROW_REVIEW) until it offers phases to
+//   pick from instead of single tasks. "Today's tasks", before 5pm, is unchanged.
 // Reflect v2.10 (25 Dec 2026, Dante): sliders can lie flat (`input.across`: sun and sleep hours); water stays upright. Every 1-5
 //   question is back on the row of buttons (set by the function, evening_reflection v6.16).
 // Reflect v2.9 (22 Dec 2026, Dante): "Where does this go?" (evening_reflection v6.14). Tasks the doorman wasn't sure where to
@@ -522,8 +524,8 @@ async function menu(note) {
   else if (later) rows.push(`<div class="small" style="text-align:center">Tonight's reflection opens at 7pm</div>`);
   else if (line) rows.push(lineHtml);
   // v2.2: the task review row, always last.
-  const rvm = reviewMode();
-  rows.push(`<button class="item review" data-go="review"><div><div class="t">${rvm === "tomorrow" ? "Tomorrow's tasks" : "Today's tasks"}</div><div class="s">Push what won't happen</div></div></button>`);
+  // v2.11: hidden while it would be for tomorrow (from 5pm), until he can pick phases there instead of tasks.
+  if (reviewMode() === "today" || SHOW_TOMORROW_REVIEW) rows.push(`<button class="item review" data-go="review"><div><div class="t">${reviewMode() === "tomorrow" ? "Tomorrow's tasks" : "Today's tasks"}</div><div class="s">Push what won't happen</div></div></button>`);
   $("m-items").innerHTML = rows.join("");
   if (line) $("m-rate").onclick = (e) => rateLine(e, line.id);
   $("m-items").querySelectorAll("[data-go]").forEach((b) => b.onclick = () => ({ catch: catchUp, fill: fillIn, tonight: () => load(false), review })[b.dataset.go]());
@@ -1011,6 +1013,7 @@ async function fillDone(note) {
 // server. Each card can be acted on once; the server also ignores a repeated tap.
 const TODAY_DOOR = "https://lzgfhiwdxqtbbgnvnarm.supabase.co/functions/v1/today";
 const REVIEW_FROM_HOUR = 17;
+const SHOW_TOMORROW_REVIEW = false;  // v2.11 (27 Dec 2026, Dante): back on when the phase version is built
 // From 5pm (and until the 2am rollover) the review is for tomorrow; otherwise for today.
 const reviewMode = () => { const h = new Date().getHours(); return h >= REVIEW_FROM_HOUR || h < 2 ? "tomorrow" : "today"; };
 let rv = null, rvTask = null, rvActed = {};
