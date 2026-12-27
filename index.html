@@ -323,6 +323,8 @@
   </div></div>
 </section>
 <script>
+// Reflect v2.12 (27 Dec 2026, Dante): "Where does this belong?" and "Where does this go?" are never asked (NEVER_ASK, sent
+//   to the door as excluded kinds, so the menu doesn't count them either). A few rule questions a week replace them.
 // Reflect v2.11 (27 Dec 2026, Dante): the "Tomorrow's tasks" row is hidden (SHOW_TOMORROW_REVIEW) until it offers phases to
 //   pick from instead of single tasks. "Today's tasks", before 5pm, is unchanged.
 // Reflect v2.10 (25 Dec 2026, Dante): sliders can lie flat (`input.across`: sun and sleep hours); water stays upright. Every 1-5
@@ -784,7 +786,9 @@ function laterStore() {
   return m;
 }
 function notYet(key) { try { const m = laterStore(); m[key] = Date.now() + NOT_YET_MS; localStorage.setItem("fill_in_later", JSON.stringify(m)); } catch {} }
-const askedKeys = () => [...new Set([...Object.keys(askedStore()), ...Object.keys(laterStore())])];
+// v2.12: the two filing questions are off; file_unsure_captures() in Supabase files those on the best guess instead.
+const NEVER_ASK = ["sort", "place"];
+const askedKeys = () => [...new Set([...NEVER_ASK, ...Object.keys(askedStore()), ...Object.keys(laterStore())])];
 function fillIn() {
   mode = "fill"; fq = []; fAsked = new Set(askedKeys()); fRemaining = 1; fCur = null;
   fCount = menuData?.fill_in?.count ?? 0;
